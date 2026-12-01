@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Full MUSE run for LLaDA-1.5: the five baselines, then the SelectiveUnlearning
+# Full MUSE run for LLaDA-1.5: the five baselines, then the SDU
 # sweep, over both corpora.
 #
 # The SFT phases are assumed done -- this script only unlearns. Each method
@@ -66,7 +66,7 @@ if [[ "${SKIP_BASELINES:-0}" == 0 ]]; then
 fi
 
 if [[ "${SKIP_SWEEP:-0}" == 0 ]]; then
-    echo "######## step 2: SelectiveUnlearning sweep ########"
+    echo "######## step 2: SDU sweep ########"
     PAIRS="$PAIRS" \
         bash scripts/dlm/muse/selective_sweep.sh "$MODEL" "$GPUS_ARG" "$DATA_SPLITS" \
         || { echo "[warn] sweep FAILED" >&2; fail=1; }

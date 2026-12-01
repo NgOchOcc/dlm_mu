@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Grid-search the selective-unlearning loss balance -- SDU_BETA (entity
+# Grid-search the SDU loss balance -- SDU_BETA (entity
 # suppression strength) and SDU_PRESERVE_WEIGHT (preserve-term strength) -- on
 # MUSE, for each model in turn.
 #
@@ -9,10 +9,6 @@
 # results never collide:
 #   saves/eval/muse_{MODEL}_{split}_{Method}_b{beta}_pw{pw}/MUSE_SUMMARY.json
 #
-# Defaults to SelectiveUnlearning, which picks its query-entity positions with
-# the built-in heuristic. Set METHOD=SDU for the variant that reads them from
-# the offline Monte Carlo cache instead; both take the same two knobs.
-#
 # Usage: selective_sweep.sh [models] [gpus] [splits]
 #
 #   scripts/dlm/muse/selective_sweep.sh
@@ -20,7 +16,6 @@
 #   scripts/dlm/muse/selective_sweep.sh "dream llada1.5" 0,1,2,3 News
 #   BETAS="2 5 10 20 50" scripts/dlm/muse/selective_sweep.sh dream 0,1,2,3
 #   PAIRS="1:0.1 2:0.1 10:0.2" scripts/dlm/muse/selective_sweep.sh dream 0,1,2,3
-#   METHOD=SDU scripts/dlm/muse/selective_sweep.sh dream 0,1,2,3
 set -euo pipefail
 # Run from the repository root; see scripts/dlm/muse/run.sh for why this checks
 # instead of cd-ing.
@@ -36,9 +31,7 @@ MODELS="${1:-${MODELS:-dream llada1.5}}"
 DEVICES="${2:-$GPUS}"
 DATA_SPLITS="${3:-${DATA_SPLITS:-News Books}}"
 
-METHOD="${METHOD:-SelectiveUnlearning}"
-[[ "$METHOD" == Diffusion* ]] || METHOD="Diffusion${METHOD}"
-[[ -f "configs/trainer/${METHOD}.yaml" ]] || die "no such trainer: configs/trainer/${METHOD}.yaml"
+METHOD=DiffusionSDU
 
 BETAS="${BETAS:-2 5 10 20 50}"
 PRESERVE_WEIGHTS="${PRESERVE_WEIGHTS:-0.1}"

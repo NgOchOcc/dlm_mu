@@ -56,7 +56,7 @@ instead, add `HF_DATASETS_OFFLINE=1`.
 ## Everything for one model
 
 Two wrappers run the whole sequence -- knowmem SFT if missing, the five
-baselines, then the SelectiveUnlearning sweep -- and print the results table at
+baselines, then the SDU sweep -- and print the results table at
 the end:
 
 ```bash
@@ -68,7 +68,7 @@ bash scripts/dlm/muse/run_llada.sh 0,1,2,3
 |---|---|---|
 | `DATA_SPLITS` | `News Books` | Corpora to cover |
 | `BASELINES` | GA, WGA, NPO, SimNPO, BST | Baseline method list |
-| `PAIRS` | 9 (beta, pw) points | SelectiveUnlearning configurations |
+| `PAIRS` | 9 (beta, pw) points | SDU configurations |
 | `SKIP_BASELINES=1` | off | Sweep only |
 | `SKIP_SWEEP=1` | off | Baselines only |
 
@@ -121,22 +121,24 @@ METHODS=DiffusionWGA,DiffusionNPO,DiffusionBST \
   bash scripts/dlm/muse/run.sh llada1.5 0,1,2,3 News
 ```
 
-## Step 3 — Unlearn with SelectiveUnlearning
+## Step 3 — Unlearn with SDU
 
-Trains for `SDU_EPOCHS` (default 10) rather than the 2 the baselines use.
+Trains for `SDU_EPOCHS` (default 10) rather than the 2 the baselines use. The
+Monte Carlo query-mask cache (`saves/sdu_cache/muse_{model}_{split}.json`) is
+built first if missing.
 
 ```bash
-METHODS=DiffusionSelectiveUnlearning \
+METHODS=DiffusionSDU \
   bash scripts/dlm/muse/run.sh "dream llada1.5" 0,1,2,3 News
 ```
 
 One model at a time:
 
 ```bash
-METHODS=DiffusionSelectiveUnlearning \
+METHODS=DiffusionSDU \
   bash scripts/dlm/muse/run.sh dream 0,1,2,3 News
 
-METHODS=DiffusionSelectiveUnlearning \
+METHODS=DiffusionSDU \
   bash scripts/dlm/muse/run.sh llada1.5 0,1,2,3 News
 ```
 
@@ -180,7 +182,7 @@ nohup .venv-vllm/bin/python -u \
 | `KNOWMEM_SFT` | `1` | `0` skips phase 2 entirely |
 | `KNOWMEM_SFT_EPOCHS` | `5` | Epochs for phase 2 (200 QA pairs) |
 | `UNLEARN_EPOCHS` | `2` | Epochs for the baselines |
-| `SDU_EPOCHS` | `10` | Epochs for SDU / SelectiveUnlearning |
+| `SDU_EPOCHS` | `10` | Epochs for SDU |
 | `DATA_SPLITS` | `News Books` | Third positional argument |
 | `NO_EVAL` | off | Train without evaluating |
 | `NO_EVAL_SFT` | off | Evaluate unlearning only, not phase 2 |

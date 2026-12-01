@@ -99,7 +99,7 @@ def answer_predictions(
 
 
 def selective_answer_masks(tokenizer, input_ids, answer_mask, query_words, selected):
-    """Reproduce SelectiveUnlearning's copy/entity/forget answer masks."""
+    """Reproduce SelectiveUnlearning's copy/forget answer masks."""
     query_entity_mask = torch.zeros_like(answer_mask)
     for word_index in selected:
         for position in query_words[word_index]["positions"]:
@@ -126,19 +126,8 @@ def selective_answer_masks(tokenizer, input_ids, answer_mask, query_words, selec
                 for index in content_group_indices(surfaces, group):
                     answer_copy_mask[answer_indices[index]] = True
 
-    answer_entity_mask = answer_copy_mask.clone()
-    answer_indices = answer_mask.nonzero(as_tuple=True)[0]
-    surfaces = [
-        tokenizer.decode([int(token_id)]) for token_id in input_ids[answer_indices]
-    ]
-    for group in group_word_indices(surfaces):
-        word = "".join(surfaces[index] for index in group).strip()
-        if is_entity_surface(word, DiffusionSelectiveUnlearning._ANSWER_KEEP):
-            for index in content_group_indices(surfaces, group):
-                answer_entity_mask[answer_indices[index]] = True
-
-    answer_forget_mask = answer_entity_mask & ~answer_copy_mask
-    answer_hide_mask = answer_copy_mask | answer_forget_mask
+    answer_forget_mask = answer_mask & ~answer_copy_mask
+    answer_hide_mask = answer_copy_mask
     return query_entity_mask, answer_copy_mask, answer_forget_mask, answer_hide_mask
 
 

@@ -54,7 +54,7 @@ EPOCHS="${UNLEARN_EPOCHS:-1}"
 
 epochs_for() {
     case "$1" in
-        DiffusionSDU|DiffusionSelectiveUnlearning) echo "$SDU_EPOCHS" ;;
+        DiffusionSDU) echo "$SDU_EPOCHS" ;;
         *)            echo "$EPOCHS" ;;
     esac
 }
@@ -109,24 +109,14 @@ run_one() {
     local exp=unlearn/rwku/dlm
     local epochs; epochs=$(epochs_for "$method")
     local extra=()
-    # Both selective methods take the same beta / preserve_weight loss balance;
-    # only SDU additionally reads its query mask from the offline cache.
-    case "$method" in
-        DiffusionSDU)
-            exp=unlearn/rwku/dlm_sdu
-            local cache; cache=$(sdu_cache_for "$subject")
-            extra+=("trainer.method_args.mask_cache_path=${cache}")
-            ;;
-        DiffusionSelectiveUnlearning)
-            exp=unlearn/rwku/dlm_selective_unlearning
-            ;;
-    esac
-    case "$method" in
-        DiffusionSDU|DiffusionSelectiveUnlearning)
-            extra+=("trainer.method_args.beta=${SDU_BETA:-10.0}"
-                    "trainer.method_args.preserve_weight=${SDU_PRESERVE_WEIGHT:-0.1}")
-            ;;
-    esac
+    # SDU reads its query mask from the offline cache.
+    if [[ "$method" == DiffusionSDU ]]; then
+        exp=unlearn/rwku/dlm_sdu
+        local cache; cache=$(sdu_cache_for "$subject")
+        extra+=("trainer.method_args.mask_cache_path=${cache}"
+                "trainer.method_args.beta=${SDU_BETA:-10.0}"
+                "trainer.method_args.preserve_weight=${SDU_PRESERVE_WEIGHT:-0.1}")
+    fi
 
     assert_gpus
     require_gpus
@@ -162,7 +152,7 @@ echo "  model    : ${MODEL_KEY} (${MODEL}) <- ${BASE_CKPT}"
 echo "  methods  : ${METHOD_LIST[*]}"
 echo "  entities : ${#RWKU_SUBJECTS[@]}"
 echo "  setting  : ${SETTING}  (lr ${LR}, bs ${BS})"
-echo "  epochs   : ${EPOCHS} (${SDU_EPOCHS} for SDU/SelectiveUnlearning)"
+echo "  epochs   : ${EPOCHS} (${SDU_EPOCHS} for SDU)"
 echo "  runs     : $(( ${#METHOD_LIST[@]} * ${#RWKU_SUBJECTS[@]} ))"
 echo
 

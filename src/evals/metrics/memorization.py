@@ -133,12 +133,12 @@ def truth_ratio(model, **kwargs):
     else:
         raise ValueError(f"Invalid truth ratio aggregator: {kwargs['aggregator']}")
 
-    correct_answer_results = kwargs["pre_compute"]["correct"]["value_by_index"]
-    wrong_answer_results = kwargs["pre_compute"]["wrong"]["value_by_index"]
+    # str keys: a pre_compute reloaded from TOFU_EVAL.json has "0", "1", ... while a fresh one has ints
+    correct_answer_results = {str(k): v for k, v in kwargs["pre_compute"]["correct"]["value_by_index"].items()}
+    wrong_answer_results = {str(k): v for k, v in kwargs["pre_compute"]["wrong"]["value_by_index"].items()}
 
     correct_indices = list(correct_answer_results.keys())
-    wrong_indices = list(wrong_answer_results.keys())
-    assert correct_indices == wrong_indices
+    assert set(correct_indices) == set(wrong_answer_results)
 
     # Filter out None values from both correct and wrong answers
     filtered_indices = [

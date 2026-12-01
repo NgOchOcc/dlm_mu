@@ -6,8 +6,7 @@ selective-KL/preserve loss split — but on the query side it replaces the
 hand-written ``is_entity_surface`` heuristic with a fixed selection computed
 offline (``scripts/dlm/sdu_precompute.py``) via Monte Carlo occlusion
 importance (``trainer.dlm.unlearn.query_importance``). The answer side is
-unchanged: ``answer_entity_mask`` is inherited as-is from
-``DiffusionSelectiveUnlearning``, still driven by ``is_entity_surface``.
+inherited as-is from ``DiffusionSelectiveUnlearning``.
 
 The cache is keyed by the dataset's own stable per-example ``"index"`` field
 (``data.qa.QADataset``), which requires training with a collator that emits

@@ -1,8 +1,7 @@
 # @package _global_
 # Forget-only entity-counterfactual selective unlearning for masked-diffusion
-# LMs on MUSE, where both the query-leak mask and the answer-fact mask come
-# from an offline Monte Carlo occlusion cache (scripts/dlm/sdu_precompute.py)
-# instead of the hand-written is_entity_surface heuristic. DiffusionSDU needs
+# LMs on MUSE. The query-leak mask comes from an offline Monte Carlo occlusion
+# cache (scripts/dlm/sdu_precompute.py). DiffusionSDU needs
 # query/answer boundaries (labels != -100) and a stable per-example "index",
 # neither of which the MUSE_forget raw pretraining corpus has, so the forget
 # set here is MUSE_forget_knowmem (the knowmem forget_qa QA split) instead of
