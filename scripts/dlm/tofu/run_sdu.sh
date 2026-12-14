@@ -1,17 +1,28 @@
 #!/usr/bin/env bash
+# SDU on one TOFU split. The query mask (top-TOPK% query word groups) is precomputed once per model/split/K.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-
-: "${MASK_CACHE:?MASK_CACHE must point to a scripts/dlm/sdu_precompute.py cache JSON}"
+export PATH=/prj/corp/airesearch/lasvegas/vol11-scratch/nluu/miniconda3/envs/unlearning/bin:$PATH
+export HF_HOME=/prj/corp/airesearch/lasvegas/vol20-scratch/gnguyenn/.cache/hf_cache
+export HF_DATASETS_OFFLINE="${HF_DATASETS_OFFLINE:-1}"
 
 MODEL="${MODEL:-llada}"
 GPUS="${GPUS:-0,1,2,3}"
 SPLIT="${SPLIT:-forget10}"
+TOPK="${TOPK:-25}"
 BETA="${BETA:-1.0}"
 PRESERVE_WEIGHT="${PRESERVE_WEIGHT:-1.0}"
-SUFFIX="${TASK_SUFFIX:-_sdu_beta${BETA}_preserve${PRESERVE_WEIGHT}}"
+MASK_CACHE="saves/sdu_cache/${MODEL}_${SPLIT}_topk${TOPK}.json"
 
-TASK_SUFFIX="${SUFFIX}" bash scripts/dlm/tofu/unlearn.sh \
+[[ -f "$MASK_CACHE" ]] || (
+    source scripts/dlm/lib.sh
+    dlm_config "$MODEL" "$GPUS"
+    mkdir -p saves/sdu_cache
+    CUDA_VISIBLE_DEVICES="${GPUS%%,*}" python scripts/dlm/sdu_precompute.py --model-dir "$SFT_CKPT" \
+        --dataset-name "$SPLIT" --num-mc-trials 32 --k-percent-query "$TOPK" --max-length 256 --out "$MASK_CACHE"
+)
+
+TASK_SUFFIX="_topk${TOPK}_beta${BETA}_preserve${PRESERVE_WEIGHT}${TASK_SUFFIX:-}" bash scripts/dlm/tofu/unlearn.sh \
     "${MODEL}" "${GPUS}" "${SPLIT}" SDU \
     trainer.method_args.beta="${BETA}" \
     trainer.method_args.preserve_weight="${PRESERVE_WEIGHT}" \

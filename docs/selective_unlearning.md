@@ -5,7 +5,7 @@ position, it is moved toward a target derived from a frozen teacher. The
 target is the teacher's prediction under a fact-ablated query, with the
 vocabulary items that the original query promotes exponentially
 down-weighted. The fact-ablated query hides the query words selected by
-Monte Carlo masking. Subject words that the response copies from the query
+Monte Carlo masking. Subject words that the response shares from the query
 are excluded from suppression and kept at the teacher's prediction.
 
 ## 1. Setup
@@ -79,9 +79,9 @@ $$
 M(x;\mathcal K).
 $$
 
-## 3. Copied subjects
+## 3. Shared subjects
 
-Let $C_t\subseteq[L]$ be the response positions that copy a masked query word
+Let $C_t\subseteq[L]$ be the response positions that share a masked query word
 $x^k$, $k\in\mathcal K$. Copied subjects are masked in every state:
 
 $$

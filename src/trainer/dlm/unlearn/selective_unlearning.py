@@ -153,7 +153,7 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         "wars",
     }
 
-    def __init__(self, beta=1.0, preserve_weight=1.0, *args, **kwargs):
+    def __init__(self, beta=1.0, preserve_weight=1.0, student_score=False, *args, **kwargs):
         beta = float(beta)
         preserve_weight = float(preserve_weight)
         if not math.isfinite(beta) or beta < 0.0:
@@ -167,6 +167,7 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         super().__init__(*args, **kwargs)
         self.beta = beta
         self.preserve_weight = preserve_weight
+        self.student_score = bool(student_score)
         self.mask_id = self.processing_class.mask_token_id
         self.pad_id = self.processing_class.pad_token_id
         self.vocab_size = len(self.processing_class)
@@ -246,22 +247,24 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         return self._log_probs(logits)
 
     @torch.no_grad()
-    def selective_target(self, log_p_cond, log_p_cf):
+    def selective_target(self, log_p_cond, log_p_cf, log_p_student=None):
         """Build the normalized entity-counterfactual target distribution."""
         entity_score = (log_p_cond.float() - log_p_cf.float()).clamp_min(0.0)
+        if log_p_student is not None:
+            entity_score = torch.maximum(entity_score, (log_p_cond.float() - log_p_student.float()).clamp_min(0.0))
         target_logits = log_p_cf.float() - self.beta * entity_score
         log_q = F.log_softmax(target_logits, dim=-1)
         return log_q.detach(), log_q.exp().detach()
 
     @torch.no_grad()
-    def position_targets(self, log_p_cond, log_p_cf, forget_positions):
+    def position_targets(self, log_p_cond, log_p_cf, forget_positions, log_p_student=None):
         """Route forget positions to q* and all other positions to p_cond."""
         if log_p_cond.shape != log_p_cf.shape:
             raise ValueError("conditional and counterfactual distributions must align")
         if forget_positions.shape != log_p_cond.shape[:-1]:
             raise ValueError("forget_positions must contain one flag per position")
         log_q_selective, q_selective = self.selective_target(
-            log_p_cond, log_p_cf
+            log_p_cond, log_p_cf, log_p_student
         )
         forget_positions = forget_positions.unsqueeze(-1)
         log_q = torch.where(forget_positions, log_q_selective, log_p_cond.float())
@@ -325,13 +328,13 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         attention_mask = state["attention_mask"]
         counterfactual = torch.where(state["query_entity_mask"], self.mask_id, noised)
         
+        log_p_student = self._log_probs(state["logits"][masked])
         with torch.no_grad():
             log_p_cond       = self.teacher_log_probs(noised, attention_mask, masked)
             log_p_cf         = self.teacher_log_probs(counterfactual, attention_mask, masked)
             forget_positions = state["answer_forget_mask"][masked]
-            log_q, q         = self.position_targets(log_p_cond, log_p_cf, forget_positions)
-
-        log_p_student = self._log_probs(state["logits"][masked])
+            log_p_score      = log_p_student.detach() if self.student_score else None
+            log_q, q         = self.position_targets(log_p_cond, log_p_cf, forget_positions, log_p_score)
         masked_kl     = (q * (log_q - log_p_student)).sum(-1)
         per_token     = state["logits"][..., 0].float() * 0.0
         per_token     = per_token.masked_scatter(masked, masked_kl)

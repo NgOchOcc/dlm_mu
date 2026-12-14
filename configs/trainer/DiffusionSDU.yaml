@@ -13,3 +13,5 @@ method_args:
   # Full-query teacher preservation at copied-subject positions and the EOS pad
   # and terminator. The forget and preserve reductions are normalized separately.
   preserve_weight: 1.0
+  # Score max(s, relu(log p_theta0(v|x,y_t) - log p_theta(v|x,y_t))) with the current student (no gradient).
+  student_score: false

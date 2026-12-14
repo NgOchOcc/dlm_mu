@@ -39,13 +39,12 @@ case "$model" in
         ;;
 esac
 
-: "${MASK_CACHE:?MASK_CACHE must point to a scripts/dlm/sdu_precompute.py cache JSON}"
-
 # beta held fixed at its DiffusionSDU baseline (see run_sdu_all.sh) while
 # preserve_weight is swept across 5 settings.
 IFS=' ' read -r -a preserves <<< "${PRESERVES:-0.01 0.05 0.1 0.5 1.0}"
 beta="${BETA:-10.0}"
 gpus="${GPUS:-0,1,2,3}"
+topk="${TOPK:-25}"
 
 fail=0
 for preserve in "${preserves[@]}"; do
@@ -57,7 +56,7 @@ for preserve in "${preserves[@]}"; do
         SPLIT="$split"
         BETA="$beta"
         PRESERVE_WEIGHT="$preserve"
-        MASK_CACHE="$MASK_CACHE"
+        TOPK="$topk"
         bash scripts/dlm/tofu/run_sdu.sh
     )
 
