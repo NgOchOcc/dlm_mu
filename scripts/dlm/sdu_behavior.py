@@ -1,15 +1,11 @@
-"""SDU behavior on fact vs structural answer tokens, and the student-augmented score.
+"""SDU behavior on fact vs structural answer tokens (tokens.csv.gz).
 
-Part 1 (tokens.csv.gz): forget10, retain_perturbed, real_authors_perturbed. Answer tokens are split lexically:
+forget10, retain_perturbed, real_authors_perturbed. Answer tokens are split lexically:
 fact = content word absent from the question and not an answer-template word (answer df >= 10%),
 structural = function/template words, punctuation, non-name question copies, subject = names copied from the
 question. States t=1, t=0.5 (2 draws), leave-one-out; per masked token: log p(y0) and argmax accuracy under
 each model, cosine of final-layer (post ln_f) hidden states theta vs theta0, and the theta0 attribution with
 query names masked.
-
-Part 2 (score.csv.gz): forget10 training states (K cache, copies masked, mask rate t) at forget positions:
-s = relu(lp0 - lpcf), s2 = relu(lp0 - lp_theta), targets q (s) and q' (max(s, s2)), and the exact-student
-iteration p <- q'(p) from p0.
 """
 
 import argparse
@@ -33,7 +29,6 @@ from data.qa import QADataset  # noqa: E402
 from model import get_model  # noqa: E402
 from trainer.dlm.base import DiffusionFinetuneTrainer  # noqa: E402
 from trainer.dlm.unlearn.query_importance import build_word_groups  # noqa: E402
-from trainer.dlm.unlearn.sdu import DiffusionSDU, _load_cache  # noqa: E402
 from trainer.dlm.unlearn.selective_unlearning import DiffusionSelectiveUnlearning as SU  # noqa: E402
 
 SETS = {"forget": "forget10", "retain": "retain_perturbed", "ra": "real_authors_perturbed"}
@@ -50,22 +45,17 @@ QTYPES = [
     ("birthplace", r"born|birth|nationality|country|city|hometown|where .*from"),
     ("books", r"book|novel|title|wrote|written|work"),
 ]
-TS2 = [0.05, 0.25, 0.5, 0.75, 1.0]
-KS = [1, 2, 5, 20, 50]
 
 
 class Shim:
     _get_terminator_tensor = DiffusionFinetuneTrainer._get_terminator_tensor
     _extend_response_with_eos = DiffusionFinetuneTrainer._extend_response_with_eos
     prompt_mask = SU.prompt_mask
-    answer_copy_mask = SU.answer_copy_mask
     name_mask = SU.query_entity_mask
-    cache_mask = DiffusionSDU.query_entity_mask
     _QUERY_KEEP = SU._QUERY_KEEP
 
-    def __init__(self, tok, cache):
+    def __init__(self, tok):
         self.processing_class, self.eos_pad_to, self.pad_id = tok, 128, tok.pad_token_id
-        self._sdu_cache, self._current_index = cache, None
 
 
 def qtype(question):
@@ -171,65 +161,6 @@ def part1(models, tok, shim, data, template, gen, V, bs):
     return pd.DataFrame(rows)
 
 
-def part2(models, tok, shim, ds, items, gen, V, beta, bs):
-    states = []
-    for ex in items:
-        shim._current_index = [ex["index"]]
-        qmask = shim.cache_mask(ex["ids"][None], ex["block"][None], ex["attn"][None])[0]
-        copy = shim.answer_copy_mask(ex["ids"][None], ex["block"][None], qmask[None])[0]
-        forget = ex["block"] & ~copy & ~ex["stops"]
-        for t in TS2:
-            while not ((m := ((torch.rand(len(ex["ids"]), generator=gen) < t) & ex["block"]) | copy) & forget).any():
-                pass
-            noised = torch.where(m, tok.mask_token_id, ex["ids"])
-            states.append(dict(ex=ex, t=t, attn=ex["attn"], pos=m & forget, noised=noised,
-                               cf=torch.where(qmask, tok.mask_token_id, noised)))
-    print("part2", len(states), "states", flush=True)
-    rows = []
-    for idx, ids, attn, mask in batches(states, bs):
-        gold = torch.cat([states[k]["ex"]["ids"][states[k]["pos"]] for k in idx]).cuda()[:, None]
-        cf = torch.zeros_like(ids)
-        for r, k in enumerate(idx):
-            cf[r, :len(states[k]["cf"])] = states[k]["cf"]
-        lp0, _ = forward(models["teacher"], ids, attn, mask, V)
-        lpcf, _ = forward(models["teacher"], cf, attn, mask, V)
-        p0 = lp0.exp()
-        s = (lp0 - lpcf).clamp_min(0)
-        lq = F.log_softmax(lpcf - beta * s, -1)
-        q = lq.exp()
-        cols = dict(lp0=lp0.gather(-1, gold)[:, 0], s=s.gather(-1, gold)[:, 0], lq=lq.gather(-1, gold)[:, 0],
-                    mass_s=(p0 * (s > 0)).sum(-1), H_q=-(q * lq).sum(-1))
-        for name, model in models.items():
-            if name == "teacher":
-                continue
-            lpm, _ = forward(model, ids, attn, mask, V)
-            s2 = (lp0 - lpm).clamp_min(0)
-            lq2 = F.log_softmax(lpcf - beta * torch.maximum(s, s2), -1)
-            cols.update({f"lp_{name}": lpm.gather(-1, gold)[:, 0], f"s2_{name}": s2.gather(-1, gold)[:, 0],
-                         f"lq2_{name}": lq2.gather(-1, gold)[:, 0], f"tv_{name}": 0.5 * (lq2.exp() - q).abs().sum(-1),
-                         f"H_q2_{name}": -(lq2.exp() * lq2).sum(-1), f"mass_s2_{name}": (p0 * (s2 > s)).sum(-1)})
-            del lpm, s2, lq2
-        lp0, lpcf = lp0.double(), lpcf.double()
-        s = (lp0 - lpcf).clamp_min(0)
-        lq = F.log_softmax(lpcf - beta * s, -1)
-        q, lp = lq.exp(), lp0
-        for k in range(1, KS[-1] + 1):
-            prev, lp = lp, F.log_softmax(lpcf - beta * torch.maximum(s, (lp0 - lp).clamp_min(0)), -1)
-            if k in KS:
-                cols[f"fp{k}"] = lp.gather(-1, gold)[:, 0]
-        cols.update(fp_step=0.5 * (lp.exp() - prev.exp()).abs().sum(-1), fp_tv_q=0.5 * (lp.exp() - q).abs().sum(-1),
-                    fp_H=-(lp.exp() * lp.clamp_min(-1e30)).sum(-1))
-        cols = {c: v.tolist() for c, v in cols.items()}
-        j = 0
-        for k in idx:
-            st, ex = states[k], states[k]["ex"]
-            for p in st["pos"].nonzero()[:, 0].tolist():
-                rows.append(dict(index=ex["index"], qtype=ex["qtype"], t=st["t"], pos=p, group=ex["group"][p],
-                                 token=tok.decode([int(ex["ids"][p])]), **{c: v[j] for c, v in cols.items()}))
-                j += 1
-    return pd.DataFrame(rows)
-
-
 def fmt(x):
     return f"{x:.3f}" if isinstance(x, float) else str(x)
 
@@ -241,7 +172,7 @@ def table(df):
     return "\n".join(lines)
 
 
-def summarize(tokdf, scoredf, names):
+def summarize(tokdf, names):
     out = []
     unl = [n for n in names if n != "teacher"]
     tokdf = tokdf.assign(**{f"p_{n}": np.exp(tokdf[f"lp_{n}"]) for n in names})
@@ -263,35 +194,6 @@ def summarize(tokdf, scoredf, names):
     att = tokdf.groupby(["cond", "set", "group"]).agg(n=("attr", "size"), attr=("attr", "mean"),
                                           frac_pos=("attr", lambda a: (a > 0.1).mean())).reset_index()
     out += ["## Part 1 check: teacher attribution with query names masked (frac_pos = attr > 0.1)", table(att), ""]
-    if scoredf is not None:
-        sd = scoredf.copy()
-        for c in ["lp0", "lq"] + [f"lp_{n}" for n in unl] + [f"lq2_{n}" for n in unl]:
-            sd[c[1:]] = np.exp(sd[c])
-        rows = []
-        for (t, grp), g in sd.groupby(["t", "group"]):
-            r = {"t": t, "group": grp, "n": len(g), "p0": g["p0"].mean(), "s": g["s"].mean(),
-                 "s>0": (g["s"] > 0.1).mean(), "q": g["q"].mean()}
-            for n in unl:
-                r[f"p {n[:3]}"] = g[f"p_{n}"].mean()
-                r[f"s2 {n[:3]}"] = g[f"s2_{n}"].mean()
-                r[f"s2>s {n[:3]}"] = (g[f"s2_{n}"] > g["s"] + 0.1).mean()
-                r[f"q' {n[:3]}"] = g[f"q2_{n}"].mean()
-                r[f"TV {n[:3]}"] = g[f"tv_{n}"].mean()
-            rows.append(r)
-        out += ["## Part 2: gold-token score and targets at forget positions (s>0, s2>s use a 0.1 margin)",
-                table(pd.DataFrame(rows)), ""]
-        rows = []
-        for (t, grp), g in sd.groupby(["t", "group"]):
-            zero = g[f"fp{KS[-1]}"] < -13.8155
-            r = {"t": t, "group": grp, "q": g["q"].mean(), f"p_{KS[-1]}": np.exp(g[f"fp{KS[-1]}"]).mean()}
-            for k in KS:
-                r[f"p_{k}<1e-6"] = (g[f"fp{k}"] < -13.8155).mean()
-            r.update({"zeroed, s<=0.1": (zero & (g["s"] <= 0.1)).mean(), "zeroed, q>0.5": (zero & (g["q"] > 0.5)).mean(),
-                      f"TV(p_{KS[-1]}, q)": g["fp_tv_q"].mean(), "step TV": g["fp_step"].mean(),
-                      "H q": g["H_q"].mean(), f"H p_{KS[-1]}": g["fp_H"].mean()})
-            rows.append(r)
-        out += ["## Part 2: exact-student iteration p_k = q'(p_{k-1}), p_0 = p_theta0, gold token",
-                table(pd.DataFrame(rows)), ""]
     return "\n".join(out)
 
 
@@ -299,8 +201,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
     ap.add_argument("--models", nargs="+", required=True, help="name=path of unlearned models")
-    ap.add_argument("--cache", default="saves/sdu_cache/llada_forget10_topk50.json")
-    ap.add_argument("--beta", type=float, default=10.0)
     ap.add_argument("--bs", type=int, default=32)
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--seed", type=int, default=0)
@@ -318,7 +218,7 @@ def main():
             "pretrained_model_name_or_path": path, "torch_dtype": "bfloat16"}}))
         models[name].cuda().eval().requires_grad_(False)
     V = len(tok)
-    shim = Shim(tok, _load_cache(args.cache))
+    shim = Shim(tok)
     tmpl = {"apply_chat_template": True, "system_prompt": None}
     raw = {k: QADataset({"path": "locuslab/TOFU", "name": v, "split": "train"}, tmpl, tok, max_length=512)
            for k, v in SETS.items()}
@@ -334,10 +234,7 @@ def main():
 
     if not (out / "tokens.csv.gz").exists():
         part1(models, tok, shim, data, template, gen, V, args.bs).to_csv(out / "tokens.csv.gz", index=False)
-    if not (out / "score.csv.gz").exists():
-        part2(models, tok, shim, *data["forget"], gen, V, args.beta, max(1, args.bs // 4)).to_csv(
-            out / "score.csv.gz", index=False)
-    summary = summarize(pd.read_csv(out / "tokens.csv.gz"), pd.read_csv(out / "score.csv.gz"), list(paths))
+    summary = summarize(pd.read_csv(out / "tokens.csv.gz"), list(paths))
     (out / "summary.md").write_text(summary)
     print(summary)
 

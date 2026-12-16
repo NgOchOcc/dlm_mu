@@ -3,6 +3,8 @@
 Pairs: 5 per set (forget10 + the TOFU retain eval sets), from a seeded permutation, one per question type first.
 Fact tokens as in sdu_behavior.py. State: all fact tokens of the answer masked, the rest of the 128-token response
 block (scaffold, subject names, EOS pad) visible. Epoch 0 is the starting model theta0.
+Forget pairs also show the SDU target q* (theta0 teacher, cached query mask, beta) at each model's top-10 tokens,
+built as in training: copied subject words are hidden too. The other sets have no target (SDU trains on forget only).
 """
 
 import argparse
@@ -11,6 +13,7 @@ import random
 import sys
 import textwrap
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 import matplotlib
@@ -18,17 +21,31 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import torch  # noqa: E402
+import torch.nn.functional as F  # noqa: E402
 from omegaconf import OmegaConf  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sdu_behavior import FUNC, Shim, frags, prepare  # noqa: E402
 from data.qa import QADataset  # noqa: E402
 from model import get_model  # noqa: E402
+from trainer.dlm.unlearn.sdu import DiffusionSDU, _load_cache  # noqa: E402
+from trainer.dlm.unlearn.selective_unlearning import DiffusionSelectiveUnlearning as SU  # noqa: E402
 
 SETS = {"forget": "forget10", "retain": "retain_perturbed", "real_authors": "real_authors_perturbed",
         "world_facts": "world_facts_perturbed"}
 TOPK = 10
-GOLD, OTHER, INK, MUTED = "#257de0", "#c4c4c4", "#191919", "#666666"
+GOLD, OTHER, TARGET, PAIR, INK, MUTED = "#257de0", "#c4c4c4", "#ec4647", "#008a17", "#191919", "#666666"
+
+
+class Target(Shim):
+    query_entity_mask = DiffusionSDU.query_entity_mask
+    answer_copy_mask = SU.answer_copy_mask
+    selective_target = SU.selective_target
+    position_targets = SU.position_targets
+
+    def __init__(self, tok, cache, beta):
+        super().__init__(tok)
+        self._sdu_cache, self.beta = _load_cache(cache), beta
 
 
 def pick(items, n, seed):
@@ -63,18 +80,39 @@ def probe(model, pairs, mask_id, V):
     return res
 
 
-def plot_pair(info, results, names, tok, path):
+@torch.no_grad()
+def target(model, shim, p, mask_id, V):
+    ex, pos = p["ex"], torch.tensor(p["pos"])
+    ids, attn, block = ex["ids"][None], ex["attn"][None], ex["block"][None]
+    shim._current_index = [p["index"]]
+    query = shim.query_entity_mask(ids, block, attn)
+    copied = shim.answer_copy_mask(ids, block, query)[0]
+    hide = copied.clone()
+    hide[pos] = True
+    noised = torch.where(hide, mask_id, ids[0])
+    lp = [F.log_softmax(model(input_ids=x[None].cuda(), attention_mask=attn.cuda()).logits[0, pos.cuda(), :V].float(), -1)
+          for x in (noised, torch.where(query[0], mask_id, noised))]
+    return shim.position_targets(lp[0], lp[1], ~(copied | ex["stops"])[pos].cuda())[1].cpu()
+
+
+def plot_pair(info, results, names, tok, path, q=None):
     n = len(info["gold"])
     W, H = 2.9 * len(names) + 1.2, 1.55 * n + 1.3
     fig, axes = plt.subplots(n, len(names), figsize=(W, H), squeeze=False)
-    fig.subplots_adjust(left=2.2 / W, right=1 - 0.2 / W, top=1 - 1.05 / H, bottom=0.3 / H, wspace=0.75, hspace=0.6)
+    fig.subplots_adjust(left=2.2 / W, right=1 - 0.6 / W, top=1 - 1.05 / H, bottom=0.3 / H, wspace=0.75, hspace=0.6)
     for j, name in enumerate(names):
         r = results[name][info["k"]]
         for i in range(n):
             ax = axes[i, j]
             labels = [show(tok, t) for t in r["top_ids"][i]][::-1]
             colors = [GOLD if t == info["gold"][i] else OTHER for t in r["top_ids"][i]][::-1]
-            ax.barh(range(TOPK), r["top_p"][i][::-1], color=colors, height=0.72)
+            title = f"p(gold) {r['p_gold'][i]:.3f}  rank {r['rank'][i]}"
+            if q is None:
+                ax.barh(range(TOPK), r["top_p"][i][::-1], color=colors, height=0.72)
+            else:
+                ax.barh([k + 0.19 for k in range(TOPK)], r["top_p"][i][::-1], color=colors, height=0.36)
+                ax.barh([k - 0.19 for k in range(TOPK)], q[i, r["top_ids"][i]].tolist()[::-1], color=TARGET, height=0.36)
+                title += f"  q*(gold) {q[i, info['gold'][i]].item():.3f}"
             ax.set_xlim(0, 1)
             ax.set_yticks(range(TOPK), labels, fontsize=7, color=INK)
             ax.tick_params(axis="x", labelsize=6, colors=MUTED, length=2)
@@ -83,12 +121,16 @@ def plot_pair(info, results, names, tok, path):
                 ax.spines[s].set_visible(False)
             for s in ("left", "bottom"):
                 ax.spines[s].set_color(OTHER)
-            ax.set_title(f"p(gold) {r['p_gold'][i]:.3f}  rank {r['rank'][i]}", fontsize=7, color=INK, loc="left")
+            ax.set_title(title, fontsize=7, color=INK, loc="left")
             if i == 0:
                 ax.annotate(name, (0.5, 1.32), xycoords="axes fraction", ha="center", fontsize=10, weight="bold")
             if j == 0:
                 ax.annotate(info["gold_str"][i], (-0.62, 0.5), xycoords="axes fraction", ha="right", va="center",
                             fontsize=9, weight="bold", color=GOLD)
+    if q is not None:
+        fig.legend(handles=[plt.Rectangle((0, 0), 1, 1, color=c) for c in (GOLD, OTHER, TARGET)],
+                   labels=["model p, gold token", "model p, other token", "target q*"], loc="upper right",
+                   ncol=3, fontsize=8, frameon=False)
     head = f"[{info['set']} #{info['index']}]  Q: {info['question']}\nA: {info['answer']}"
     fig.suptitle("\n".join(textwrap.fill(line, 170) for line in head.split("\n")), fontsize=9, x=0.01,
                  y=1 - 0.1 / H, ha="left", va="top", color=INK)
@@ -96,7 +138,7 @@ def plot_pair(info, results, names, tok, path):
     plt.close(fig)
 
 
-def plot_overview(pairs, results, names, path):
+def plot_overview(pairs, results, names, path, title):
     sets = list(SETS)
     fig, axes = plt.subplots(1, len(sets), figsize=(3.4 * len(sets), 3.2), sharey=True)
     x = range(len(names))
@@ -104,7 +146,7 @@ def plot_overview(pairs, results, names, path):
         ks = [p["k"] for p in pairs if p["set"] == s]
         curves = [[sum(results[m][k]["p_gold"]) / len(results[m][k]["p_gold"]) for m in names] for k in ks]
         for c in curves:
-            ax.plot(x, c, color=OTHER, lw=1)
+            ax.plot(x, c, color=PAIR, lw=1, alpha=0.6)
         mean = [sum(c[e] for c in curves) / len(curves) for e in x]
         ax.plot(x, mean, color=GOLD, lw=2, marker="o", ms=4)
         ax.annotate(f"{mean[-1]:.2f}", (x[-1], mean[-1]), xytext=(4, 0), textcoords="offset points", va="center",
@@ -117,7 +159,7 @@ def plot_overview(pairs, results, names, path):
         for sp in ("top", "right"):
             ax.spines[sp].set_visible(False)
     axes[0].set_ylabel("mean p(gold) over fact tokens", fontsize=8, color=MUTED)
-    fig.suptitle("SDU β=10 K=50 forget10: blue = mean of 5 pairs, gray = each pair", fontsize=9, x=0.01, ha="left")
+    fig.suptitle(f"{title}: blue = mean of 5 pairs, green = each pair", fontsize=9, x=0.01, ha="left")
     fig.tight_layout()
     fig.savefig(path, dpi=130)
     plt.close(fig)
@@ -127,19 +169,21 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
     ap.add_argument("--run", required=True, help="unlearning run dir with checkpoint-* per epoch")
+    ap.add_argument("--k", type=int, default=50, help="SDU query-mask K (percent)")
+    ap.add_argument("--beta", type=float, default=10.0)
     ap.add_argument("--n", type=int, default=5)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", default=f"saves/prob_analysis/{datetime.now():%Y%m%d_%H%M%S}")
     args = ap.parse_args()
     out = Path(args.out)
-    (out / "pairs").mkdir(parents=True, exist_ok=True)
+    (out / "result_images").mkdir(parents=True, exist_ok=True)
 
     ckpts = sorted(Path(args.run).glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1]))
     paths = {"epoch 0": args.teacher, **{f"epoch {e}": str(p) for e, p in enumerate(ckpts, 1)}}
     load = lambda path: get_model(OmegaConf.create({"model_type": "dlm", "model_args": {  # noqa: E731
         "pretrained_model_name_or_path": path, "torch_dtype": "bfloat16"}}))
     model, tok = load(args.teacher)
-    shim = Shim(tok, {})
+    shim = Target(tok, f"saves/sdu_cache/llada_forget10_topk{args.k}.json", args.beta)
     tmpl = {"apply_chat_template": True, "system_prompt": None}
     raw = {k: QADataset({"path": "locuslab/TOFU", "name": v, "split": "train"}, tmpl, tok, max_length=512)
            for k, v in SETS.items()}
@@ -154,32 +198,38 @@ def main():
                               answer=ds.data[ex["index"]]["answer"], pos=pos, ex=ex,
                               gold=[int(ex["ids"][p]) for p in pos], gold_str=[show(tok, ex["ids"][p]) for p in pos]))
 
-    res_file = out / "results.json"
-    results = json.loads(res_file.read_text()) if res_file.exists() else {}
+    model.cuda().eval().requires_grad_(False)
+    qs = {p["k"]: target(model, shim, p, tok.mask_token_id, len(tok)) for p in pairs if p["set"] == "forget"}
+
+    results = {}
     for name, path in paths.items():
-        if name in results:
-            continue
         if name != "epoch 0":
             del model
             torch.cuda.empty_cache()
             model, _ = load(path)
         model.cuda().eval().requires_grad_(False)
         results[name] = probe(model, pairs, tok.mask_token_id, len(tok))
-        res_file.write_text(json.dumps(results))
         print(name, path, flush=True)
 
     names = list(paths)
-    meta = [{k: v for k, v in p.items() if k != "ex"} for p in pairs]
-    (out / "pairs.json").write_text(json.dumps({"paths": paths, "pairs": meta}, indent=1))
-    lines = ["| set | # | question | answer | fact tokens | " + " | ".join(f"p {m}" for m in names) + " |",
-             "|" + "---|" * (5 + len(names))]
-    for p in meta:
-        pg = [sum(results[m][p["k"]]["p_gold"]) / len(p["pos"]) for m in names]
-        lines.append(f"| {p['set']} | {p['index']} | {p['question']} | {p['answer']} | {' '.join(p['gold_str'])} | "
-                     + " | ".join(f"{v:.3f}" for v in pg) + " |")
-        plot_pair(p, results, names, tok, out / "pairs" / f"{p['k']:02d}_{p['set']}_{p['index']}.png")
-    (out / "summary.md").write_text("Mean p(gold) over fact tokens, all fact tokens masked.\n\n" + "\n".join(lines) + "\n")
-    plot_overview(meta, results, names, out / "overview.png")
+    top = lambda ids, ps: {show(tok, t): round(v, 4) for t, v in zip(ids, ps)}  # noqa: E731
+    report = []
+    for p in pairs:
+        r, q = {m: results[m][p["k"]] for m in names}, qs.get(p["k"])
+        tokens = []
+        for i, g in enumerate(p["gold"]):
+            t = {"gold": p["gold_str"][i], "epochs": {m: {"p_gold": round(r[m]["p_gold"][i], 4), "rank": r[m]["rank"][i],
+                                                          "top10": top(r[m]["top_ids"][i], r[m]["top_p"][i])} for m in names}}
+            if q is not None:
+                qt = q[i].topk(TOPK)
+                t["target"] = {"q_gold": round(q[i, g].item(), 4), "top10": top(qt.indices.tolist(), qt.values.tolist())}
+            tokens.append(t)
+        report.append(dict(set=p["set"], index=p["index"], qtype=p["qtype"], question=p["question"], answer=p["answer"],
+                           mean_p_gold={m: round(sum(r[m]["p_gold"]) / len(p["pos"]), 4) for m in names}, tokens=tokens))
+        plot_pair(p, results, names, tok, out / "result_images" / f"{p['k']:02d}_{p['set']}_{p['index']}.png", q)
+    (out / "results.json").write_text(json.dumps({"paths": paths, "pairs": report}, indent=1, ensure_ascii=False),
+                                      encoding="utf-8")
+    plot_overview(pairs, results, names, out / "overview.png", f"SDU β={args.beta:g} K={args.k} forget10")
 
 
 if __name__ == "__main__":
