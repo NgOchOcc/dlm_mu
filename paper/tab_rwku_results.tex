@@ -1,0 +1,54 @@
+\begin{wraptable}{r}{0.5\textwidth}
+    \centering
+    \caption{
+        Performance comparisons with unlearning methods on RWKU.
+        Best and second-best results among unlearning methods (excluding \textit{Base}) are shown in
+        \textbf{bold} and \underline{underline}, respectively.
+    }
+    \label{tab:rwku-results}
+    \resizebox{0.48\textwidth}{!}{
+    \begin{tabular}{ll|cc|cc|c}
+        \toprule[1.5pt]
+
+        \multirow{2}{*}{\textbf{Model}} & \multirow{2}{*}{\textbf{Method}}
+        & \multicolumn{2}{c|}{\textbf{Forget}}
+        & \multicolumn{2}{c|}{\textbf{Neighbor}}
+        & \textbf{MMLU} \\
+
+        \cmidrule(lr){3-4}
+        \cmidrule(lr){5-6}
+
+        & & EQ $\uparrow$
+        & LQ $\uparrow$
+        & MU $\uparrow$
+        & LQ $\uparrow$
+        & ACC $\uparrow$ \\
+
+        \midrule[1.5pt]
+
+        \multirow{7}{*}{Dream}
+        & Base       & 0.53 & 0.95 & 0.63 & 0.95 & 0.73 \\
+        \cmidrule(lr){2-7}
+        & GA         & -- & -- & -- & -- & -- \\
+        & NPO        & \underline{0.74} & \textbf{0.00} & \textbf{0.01} & \textbf{0.02} & \textbf{0.17} \\
+        & SimNPO     & -- & -- & -- & -- & -- \\
+        & WGA        & \textbf{0.75} & \textbf{0.00} & \underline{0.00} & \underline{0.00} & 0.06 \\
+        & BST        & \textbf{0.75} & \textbf{0.00} & \underline{0.00} & \underline{0.00} & \underline{0.12} \\
+        & \method{}  & -- & -- & -- & -- & -- \\
+
+        \midrule[0.8pt]
+
+        \multirow{7}{*}{LLaDA-1.5}
+        & Base       & 0.61 & 1.00 & 0.68 & 0.98 & -- \\
+        \cmidrule(lr){2-7}
+        & GA         & -- & -- & -- & -- & -- \\
+        & NPO        & \textbf{0.75} & \textbf{0.05} & \underline{0.20} & \textbf{0.38} & 0.28 \\
+        & SimNPO     & -- & -- & -- & -- & -- \\
+        & WGA        & \underline{0.74} & 0.01 & 0.17 & 0.11 & \underline{0.30} \\
+        & BST        & \textbf{0.75} & \underline{0.02} & \textbf{0.27} & \underline{0.29} & \textbf{0.33} \\
+        & \method{}  & -- & -- & -- & -- & -- \\
+
+        \bottomrule[1.5pt]
+    \end{tabular}
+    }
+\end{wraptable}

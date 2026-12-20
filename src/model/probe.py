@@ -10,16 +10,6 @@ logger = logging.getLogger("model")
 
 
 class ProbedLlamaForCausalLM(LlamaForCausalLM):
-    """
-    Class for loading a LlamaForCausalLM model with the following custom behavior:
-    - Initializes only the first `n_layers` of the model.
-    - Sets up a newly initialized `lm_head`, optionally using weights from
-     `head_pretrained_model_name_or_path`
-    - Trains only the lm_head parameters with rest of the model frozen.
-    - Once the model is saved during training, for inference it can also be loaded using
-      AutoModelForCausalLM
-    """
-
     @classmethod
     def from_pretrained(
         cls,
