@@ -13,6 +13,9 @@ Model: `dream`, `llada`, `llada1.5`.
 EPOCHS=150 bash scripts/dlm/tofu/retain.sh <model> "$GPUS" <split>
 ```
 
+`EPOCHS=50` sẽ lưu checkpoint vào folder có suffix `50epochs` (riêng Dream
+`retain100` dùng `50_epochs`).
+
 ```bash
 EPOCHS=150 bash scripts/dlm/tofu/retain.sh dream    "$GPUS" retain100
 EPOCHS=150 bash scripts/dlm/tofu/retain.sh llada    "$GPUS" retain99
@@ -32,6 +35,12 @@ Mapping split:
 
 ```bash
 bash scripts/dlm/tofu/unlearn.sh <model> "$GPUS" <forget-split> <method>
+```
+
+Nếu target SFT không phải 150 epoch, chọn đúng checkpoint bằng `SFT_EPOCHS`:
+
+```bash
+SFT_EPOCHS=50 bash scripts/dlm/tofu/unlearn.sh llada "$GPUS" forget10 GA
 ```
 
 Baselines:
@@ -88,3 +97,4 @@ FORGET_ONLY=0 bash scripts/dlm/tofu/run_pipeline.sh llada1.5 "$GPUS" forget01 NP
 
 Script tự dùng lại SFT checkpoint hiện có. Dùng `FORCE_SFT=1` để train lại.
 Thêm `NO_EVAL=1` nếu chỉ muốn train mà không chạy evaluation sau đó.
+Đổi epoch SFT bằng `SFT_EPOCHS=50`.
