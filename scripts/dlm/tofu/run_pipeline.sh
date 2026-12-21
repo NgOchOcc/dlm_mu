@@ -2,7 +2,7 @@
 # Run the required TOFU target-model SFT stage, then unlearn from that checkpoint.
 #
 # Usage:
-#   bash scripts/dlm/tofu/run_pipeline.sh <dream|llada|llada1.5> <gpus> \
+#   bash scripts/dlm/tofu/run_pipeline.sh <dream|llada|llada1.5|llada2.0> <gpus> \
 #       [forget10|forget05|forget01] [methods]
 set -euo pipefail
 cd "$(dirname "$0")/../../.." || exit 1

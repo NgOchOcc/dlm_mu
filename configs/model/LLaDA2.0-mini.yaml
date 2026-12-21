@@ -1,0 +1,17 @@
+# Diffusion Language Model config (LLaDA 2.0 mini MoE).
+# The architecture is implemented locally in dllm.pipelines.llada2.
+model_type: dlm
+dlm_training:
+  family: llada2.0
+  scheduler_name: LinearAlphaScheduler
+  loss_weight_type: scheduler
+  right_shift_logits: false
+  sft_collator: llada
+model_args:
+  pretrained_model_name_or_path: "inclusionAI/LLaDA2.0-mini"
+  torch_dtype: bfloat16
+tokenizer_args:
+  pretrained_model_name_or_path: "inclusionAI/LLaDA2.0-mini"
+template_args:
+  apply_chat_template: True
+  system_prompt: null

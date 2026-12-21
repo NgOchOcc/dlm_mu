@@ -11,6 +11,7 @@ class DLMTrainingProfile:
     right_shift_logits: bool
     loss_weight_type: str
     sft_collator: str
+    model_type: str
 
 
 _PROFILES = {
@@ -19,12 +20,14 @@ _PROFILES = {
         right_shift_logits=True,
         loss_weight_type="cart[geo_p:0.3]",
         sft_collator="dream",
+        model_type="dream",
     ),
     "llada": DLMTrainingProfile(
         family="llada",
         right_shift_logits=False,
         loss_weight_type="scheduler",
         sft_collator="llada",
+        model_type="llada",
     ),
     # LLaDA-1.5 is based on LLaDA-8B-Instruct and uses the same MDLM
     # objective/collation rules. Keep a distinct family name so checkpoints and
@@ -34,6 +37,16 @@ _PROFILES = {
         right_shift_logits=False,
         loss_weight_type="scheduler",
         sft_collator="llada",
+        model_type="llada",
+    ),
+    # LLaDA 2.0 predicts tokens at the same positions as the original LLaDA,
+    # but uses the dedicated llada2_moe architecture shipped by dllm.
+    "llada2.0": DLMTrainingProfile(
+        family="llada2.0",
+        right_shift_logits=False,
+        loss_weight_type="scheduler",
+        sft_collator="llada",
+        model_type="llada2_moe",
     ),
 }
 
@@ -41,6 +54,10 @@ _ALIASES = {
     "llada1_5": "llada1.5",
     "llada-1.5": "llada1.5",
     "llada15": "llada1.5",
+    "llada2": "llada2.0",
+    "llada-2": "llada2.0",
+    "llada-2.0": "llada2.0",
+    "llada2_0": "llada2.0",
 }
 
 

@@ -13,8 +13,8 @@ def get_dlm_model(model_cfg: DictConfig):
             "The `dllm` package is required. Install with: pip install -e dllm"
         ) from e
 
-    # Register LLaDA/Dream with transformers Auto* before loading.
-    for pipeline in ("llada", "dream"):
+    # Register each supported architecture with transformers Auto* before loading.
+    for pipeline in ("llada", "llada2", "dream"):
         try:
             __import__(f"dllm.pipelines.{pipeline}.models")
         except ImportError:
@@ -38,7 +38,7 @@ def get_dlm_model(model_cfg: DictConfig):
     tokenizer = dllm_get_tokenizer(model_args=tokenizer_dllm_args)
 
     model_type = str(getattr(model.config, "model_type", "")).lower()
-    expected_type = "dream" if profile.family == "dream" else "llada"
+    expected_type = profile.model_type
     if model_type != expected_type.lower():
         raise ValueError(
             f"model profile {profile.family!r} expects model_type "
