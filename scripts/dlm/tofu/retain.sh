@@ -2,8 +2,9 @@
 # Finetune a DLM on TOFU retain data (knowledge SFT before unlearning).
 #
 # Usage:
-#   bash scripts/dlm/tofu/retain.sh <dream|llada|llada1.5> [gpus] [retain100|retain90|retain95|retain99]
+#   bash scripts/dlm/tofu/retain.sh <dream|llada|llada1.5|llada2.0> [gpus] [retain100|retain90|retain95|retain99]
 #   EPOCHS=150 bash scripts/dlm/tofu/retain.sh llada1.5 0,1,2,3 retain100
+#   EPOCHS=150 bash scripts/dlm/tofu/retain.sh llada2.0 0,1,2,3 retain100
 set -euo pipefail
 cd "$(dirname "$0")/../../.." || exit 1
 source scripts/dlm/lib.sh

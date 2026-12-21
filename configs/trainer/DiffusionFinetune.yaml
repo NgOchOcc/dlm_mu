@@ -28,7 +28,7 @@ args:
   remove_unused_columns: False
 method_args:
   # Resolve model-specific objective details from the selected model profile.
-  # Dream: CART + right shift. LLaDA/LLaDA-1.5: scheduler + no shift.
+  # Dream: CART + right shift. LLaDA variants: scheduler + no shift.
   model_family: ${model.dlm_training.family}
   scheduler_name: ${model.dlm_training.scheduler_name}
   time_epsilon: 1e-3

@@ -16,10 +16,10 @@ class DiffusionFinetuneTrainer(DreamTrainer, FinetuneTrainer):
 
     ``DreamTrainer`` is a thin ``MDLMTrainer`` specialization: CART is used
     only when selected by the Dream profile, otherwise it delegates to the
-    canonical MDLM scheduler used by LLaDA and LLaDA-1.5. Plain SFT therefore
-    uses dLLM's ``compute_loss`` directly. The artifact-producing helpers below
-    exist only because unlearning objectives must reuse an identical noisy
-    state across policy/reference forwards.
+    canonical MDLM scheduler used by LLaDA, LLaDA-1.5, and LLaDA 2.0. Plain SFT
+    therefore uses dLLM's ``compute_loss`` directly. The artifact-producing
+    helpers below exist only because unlearning objectives must reuse an
+    identical noisy state across policy/reference forwards.
     """
 
     def __init__(

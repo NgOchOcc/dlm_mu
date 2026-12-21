@@ -98,8 +98,15 @@ dlm_config() {
             LOSS_WEIGHT=scheduler
             GRAD_CKPT=false
             ;;
+        llada2|llada2.0)
+            MODEL="LLaDA2.0-mini"
+            MODEL_FAMILY=llada2.0
+            RIGHT_SHIFT=False
+            LOSS_WEIGHT=scheduler
+            GRAD_CKPT=true
+            ;;
         *)
-            die "usage: <script> <dream|llada|llada1.5> [gpus] [...]"
+            die "usage: <script> <dream|llada|llada1.5|llada2.0> [gpus] [...]"
             ;;
     esac
     FINETUNE_EPOCHS="${SFT_EPOCHS:-150}"
