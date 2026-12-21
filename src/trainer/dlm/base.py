@@ -1,37 +1,68 @@
-import re
+"""dLLM-backed finetuning primitives shared by diffusion unlearning methods."""
 
 import torch
 import torch.nn.functional as F
 from transformers.trainer_callback import PrinterCallback, ProgressCallback
 
+from dllm.pipelines.dream import DreamTrainer
+
+from dlm_profiles import get_dlm_training_profile
 from trainer.base import FinetuneTrainer
 from trainer.dlm.callbacks import DiffusionPrinterCallback, DiffusionProgressCallback
-from dllm.pipelines.dream.trainer import cart_weight
 
 
-class DiffusionFinetuneTrainer(FinetuneTrainer):
+class DiffusionFinetuneTrainer(DreamTrainer, FinetuneTrainer):
+    """Canonical dLLM trainer plus project-specific evaluation and hooks.
+
+    ``DreamTrainer`` is a thin ``MDLMTrainer`` specialization: CART is used
+    only when selected by the Dream profile, otherwise it delegates to the
+    canonical MDLM scheduler used by LLaDA and LLaDA-1.5. Plain SFT therefore
+    uses dLLM's ``compute_loss`` directly. The artifact-producing helpers below
+    exist only because unlearning objectives must reuse an identical noisy
+    state across policy/reference forwards.
+    """
+
     def __init__(
         self,
+        model_family,
         scheduler_name="LinearAlphaScheduler",
         time_epsilon=1e-3,
-        loss_weight_type="scheduler",
+        loss_weight_type=None,
         loss_norm_type="token",
-        right_shift_logits=False,
+        right_shift_logits=None,
         eos_pad_to=None,
         *args,
         **kwargs,
     ):
-        super().__init__(*args, **kwargs)
+        profile = get_dlm_training_profile(model_family)
+        loss_weight_type = loss_weight_type or profile.loss_weight_type
+        if right_shift_logits is None:
+            right_shift_logits = profile.right_shift_logits
+        if bool(right_shift_logits) != profile.right_shift_logits:
+            raise ValueError(
+                f"{profile.family} requires right_shift_logits="
+                f"{profile.right_shift_logits}, got {right_shift_logits}"
+            )
+
+        training_args = kwargs.get("args")
+        if training_args is None:
+            raise ValueError("DiffusionFinetuneTrainer requires TrainingArguments")
+        # MDLMTrainer stores diffusion options on TrainingArguments. Hydra keeps
+        # method options separate, so bridge the APIs instead of duplicating
+        # MDLMTrainer.compute_loss.
+        training_args.time_epsilon = float(time_epsilon)
+        training_args.loss_weight_type = str(loss_weight_type)
+        training_args.loss_norm_type = str(loss_norm_type)
+        training_args.right_shift_logits = bool(right_shift_logits)
+
         from dllm.core.schedulers import make_alpha_scheduler
 
-        self.scheduler = make_alpha_scheduler(scheduler_name)
-        self.time_epsilon = time_epsilon
-        self.loss_weight_type = loss_weight_type
-        self.loss_norm_type = loss_norm_type
-        self.right_shift_logits = right_shift_logits
+        self.model_family = profile.family
         self.eos_pad_to = eos_pad_to
         self._buffered_metrics = {}
         self._terminator_tensor_cache = None
+        kwargs["scheduler"] = make_alpha_scheduler(scheduler_name)
+        super().__init__(*args, **kwargs)
 
         self.remove_callback(ProgressCallback)
         self.remove_callback(PrinterCallback)
@@ -43,7 +74,7 @@ class DiffusionFinetuneTrainer(FinetuneTrainer):
         self.add_callback(callback)
 
     def log(self, logs, start_time=None):
-        # Buffer method/* metrics, then merge into the next Trainer loss log.
+        """Merge method diagnostics into the next standard Trainer log."""
         if logs and all("/" in key for key in logs):
             self._buffered_metrics.update(logs)
             return
@@ -52,41 +83,8 @@ class DiffusionFinetuneTrainer(FinetuneTrainer):
             self._buffered_metrics.clear()
         super().log(logs, start_time)
 
-    def _preprocess_inputs(self, inputs):
-        if not self.right_shift_logits:
-            return inputs
-
-        from dllm.utils.data import prepend_bos
-
-        labels = inputs.get("labels")
-        if labels is not None and torch.all(labels[:, 0] == -100):
-            return inputs
-        return prepend_bos(
-            inputs,
-            bos_token_id=self.processing_class.bos_token_id,
-            label_pad_token_id=-100,
-        )
-
-    def _postprocess_outputs(self, outputs):
-        if self.right_shift_logits:
-            logits = outputs.logits
-            outputs.logits = torch.cat([logits[:, :1], logits[:, :-1]], dim=1)
-        return outputs
-
-    def _compute_loss_weights(self, t, input_ids, masked_mask):
-        b, l = input_ids.shape
-        if self.loss_weight_type.startswith("cart"):
-            match = re.search(r"geo_p:(0\.\d+)", self.loss_weight_type)
-            geo_p = float(match.group(1)) if match else 0.3
-            return cart_weight(masked_mask, t, p=geo_p)
-        if self.loss_weight_type == "scheduler":
-            return self.scheduler.weight(t).unsqueeze(1).expand(b, l)
-        if self.loss_weight_type == "uniform":
-            return torch.ones((b, l), device=input_ids.device, dtype=torch.float)
-        raise NotImplementedError(f"Unknown loss_weight_type: {self.loss_weight_type}")
-
     def _get_terminator_tensor(self, device):
-        """Chat turn-end tokens (im_end / eot_id), excluding EOS."""
+        """Return non-EOS chat turn terminators, cached on CPU."""
         cache = self._terminator_tensor_cache
         if cache is not None:
             return cache.to(device) if cache.numel() else None
@@ -95,64 +93,77 @@ class DiffusionFinetuneTrainer(FinetuneTrainer):
 
         eos_id = self.processing_class.eos_token_id
         terms = sorted(
-            t for t in derive_stop_token_ids(self.processing_class) if t != eos_id
+            token_id
+            for token_id in derive_stop_token_ids(self.processing_class)
+            if token_id != eos_id
         )
-        self._terminator_tensor_cache = (
-            torch.tensor(terms, dtype=torch.long)
-            if terms
-            else torch.tensor([], dtype=torch.long)
-        )
+        self._terminator_tensor_cache = torch.tensor(terms, dtype=torch.long)
         return self._terminator_tensor_cache.to(device) if terms else None
 
     def _extend_response_with_eos(self, input_ids, labels, attention_mask):
-        """Extend each answer to ``eos_pad_to`` tokens; fill past the terminator with EOS."""
+        """Optionally supervise a fixed-size response block with EOS targets."""
         eos_id = self.processing_class.eos_token_id
         pad_id = self.processing_class.pad_token_id
-        term_tensor = self._get_terminator_tensor(input_ids.device)
-        b, w = input_ids.shape
+        terminators = self._get_terminator_tensor(input_ids.device)
+        batch_size, width = input_ids.shape
 
         starts = []
-        needed = w
-        for i in range(b):
-            ans = (labels[i] != -100).nonzero(as_tuple=True)[0]
-            start = int(ans[0]) if ans.numel() else None
+        required_width = width
+        for row in range(batch_size):
+            answer = (labels[row] != -100).nonzero(as_tuple=True)[0]
+            start = int(answer[0]) if answer.numel() else None
             starts.append(start)
             if start is not None:
-                needed = max(needed, start + self.eos_pad_to)
+                required_width = max(required_width, start + self.eos_pad_to)
 
-        if needed > w:
-            grow = needed - w
+        if required_width > width:
+            growth = required_width - width
             input_ids = torch.cat(
-                [input_ids, input_ids.new_full((b, grow), pad_id)], dim=1
+                [input_ids, input_ids.new_full((batch_size, growth), pad_id)], dim=1
             )
-            labels = torch.cat([labels, labels.new_full((b, grow), -100)], dim=1)
+            labels = torch.cat(
+                [labels, labels.new_full((batch_size, growth), -100)], dim=1
+            )
             if attention_mask is not None:
                 attention_mask = torch.cat(
-                    [attention_mask, attention_mask.new_zeros((b, grow))], dim=1
+                    [
+                        attention_mask,
+                        attention_mask.new_zeros((batch_size, growth)),
+                    ],
+                    dim=1,
                 )
 
-        for i in range(b):
-            if starts[i] is None:
+        for row, start in enumerate(starts):
+            if start is None:
                 continue
-            start = starts[i]
             end = start + self.eos_pad_to
-            ans_positions = (labels[i] != -100).nonzero(as_tuple=True)[0]
-            a_last = int(ans_positions[-1])
-
-            fill_start = a_last + 1
-            if term_tensor is not None:
-                span = input_ids[i, start : a_last + 1]
-                hit = torch.isin(span, term_tensor).nonzero(as_tuple=True)[0]
-                if hit.numel() > 0:
+            answer_positions = (labels[row] != -100).nonzero(as_tuple=True)[0]
+            fill_start = int(answer_positions[-1]) + 1
+            if terminators is not None:
+                answer_span = input_ids[row, start : int(answer_positions[-1]) + 1]
+                hit = torch.isin(answer_span, terminators).nonzero(as_tuple=True)[0]
+                if hit.numel():
                     fill_start = start + int(hit[0]) + 1
 
             if fill_start < end:
-                input_ids[i, fill_start:end] = eos_id
-                labels[i, fill_start:end] = eos_id
+                input_ids[row, fill_start:end] = eos_id
+                labels[row, fill_start:end] = eos_id
             if attention_mask is not None:
-                attention_mask[i, start : min(end, attention_mask.shape[1])] = 1
+                attention_mask[row, start:end] = 1
 
         return input_ids, labels, attention_mask
+
+    def _preprocess_inputs(self, inputs):
+        """Apply optional TOFU EOS supervision, then canonical model handling."""
+        inputs = dict(inputs)
+        if self.eos_pad_to is not None:
+            input_ids, labels, attention_mask = self._extend_response_with_eos(
+                inputs["input_ids"], inputs["labels"], inputs.get("attention_mask")
+            )
+            inputs.update(input_ids=input_ids, labels=labels)
+            if attention_mask is not None:
+                inputs["attention_mask"] = attention_mask
+        return super()._preprocess_inputs(inputs)
 
     def _sample_timesteps(self, batch_size, device):
         return self.time_epsilon + (1 - self.time_epsilon) * torch.rand(
@@ -160,100 +171,78 @@ class DiffusionFinetuneTrainer(FinetuneTrainer):
         )
 
     def _sample_and_denoise(self, model, input_ids, labels, attention_mask=None):
-        assert self.processing_class.padding_side == "right"
-
-        if self.eos_pad_to is not None:
-            input_ids, labels, attention_mask = self._extend_response_with_eos(
-                input_ids, labels, attention_mask
-            )
+        """Expose the canonical MDLM noisy forward state for unlearning."""
+        if self.processing_class.padding_side != "right":
+            raise ValueError("masked-diffusion training requires right padding")
 
         inputs = {"input_ids": input_ids, "labels": labels}
         if attention_mask is not None:
             inputs["attention_mask"] = attention_mask
         inputs = self._preprocess_inputs(inputs)
 
-        input_ids, labels = inputs["input_ids"], inputs["labels"]
+        input_ids = inputs["input_ids"]
+        labels = inputs["labels"]
         attention_mask = inputs.get("attention_mask")
-        b, l = input_ids.shape
+        batch_size, sequence_length = input_ids.shape
         maskable_mask = labels != -100
+        if not torch.equal(input_ids[maskable_mask], labels[maskable_mask]):
+            raise ValueError("input_ids and labels differ at trainable positions")
 
-        t = self._sample_timesteps(b, input_ids.device)
-        p_mask = 1.0 - self.scheduler(t).unsqueeze(1).expand(b, l)
+        timesteps = self._sample_timesteps(batch_size, input_ids.device)
+        mask_probability = 1.0 - self.scheduler(timesteps).unsqueeze(1).expand(
+            batch_size, sequence_length
+        )
         masked_mask = (
-            torch.rand((b, l), device=input_ids.device) < p_mask
+            torch.rand((batch_size, sequence_length), device=input_ids.device)
+            < mask_probability
         ) & maskable_mask
         noised_input_ids = torch.where(
             masked_mask, self.processing_class.mask_token_id, input_ids
         )
 
-        outputs = self._postprocess_outputs(
-            model(input_ids=noised_input_ids, attention_mask=attention_mask)
+        outputs = model(input_ids=noised_input_ids, attention_mask=attention_mask)
+        outputs = self._postprocess_outputs(outputs)
+        loss_weights = self._compute_loss_weights(
+            t=timesteps, inputs=inputs, masked_mask=masked_mask
         )
-        loss_weights = self._compute_loss_weights(t, input_ids, masked_mask)
-
         return {
             "outputs": outputs,
             "logits": outputs.logits,
             "input_ids": input_ids,
             "labels": labels,
             "attention_mask": attention_mask,
-            "t": t,
+            "t": timesteps,
             "masked_mask": masked_mask,
             "maskable_mask": maskable_mask,
             "noised_input_ids": noised_input_ids,
             "loss_weights": loss_weights,
         }
 
-    def _normalize_token_nll(self, token_nll, maskable_mask, b):
+    def _normalize_token_nll(self, token_nll, maskable_mask, batch_size):
+        """Match MDLMTrainer's token/sequence/batch normalization."""
         if self.loss_norm_type == "token":
             token_nll = token_nll / maskable_mask.sum().clamp_min(1)
         elif self.loss_norm_type == "sequence":
             token_nll = token_nll / (
-                maskable_mask.sum(-1, keepdim=True).clamp_min(1) * b
+                maskable_mask.sum(-1, keepdim=True).clamp_min(1) * batch_size
             )
         elif self.loss_norm_type == "batch":
-            token_nll = token_nll / b
+            token_nll = token_nll / batch_size
         else:
-            raise ValueError(f"Invalid loss_norm_type: {self.loss_norm_type}")
+            raise ValueError(f"invalid loss_norm_type: {self.loss_norm_type}")
         return token_nll.sum()
 
     def diffusion_nll(
         self, model, input_ids, labels, attention_mask=None, return_outputs=False
     ):
-        art = self._sample_and_denoise(model, input_ids, labels, attention_mask)
+        """Compute canonical MDLM NLL while exposing a reusable helper."""
+        state = self._sample_and_denoise(model, input_ids, labels, attention_mask)
         token_nll = F.cross_entropy(
-            art["logits"].transpose(1, 2), art["input_ids"], reduction="none"
+            state["logits"].transpose(1, 2), state["input_ids"], reduction="none"
         )
-        token_nll = (
-            token_nll * art["loss_weights"] * art["masked_mask"].to(token_nll.dtype)
-        )
+        token_nll *= state["loss_weights"]
+        token_nll *= state["masked_mask"].to(token_nll.dtype)
         loss = self._normalize_token_nll(
-            token_nll, art["maskable_mask"], art["input_ids"].shape[0]
+            token_nll, state["maskable_mask"], state["input_ids"].shape[0]
         )
-        return (loss, art["outputs"]) if return_outputs else loss
-
-    def compute_loss(
-        self, model, inputs, return_outputs=False, num_items_in_batch=None
-    ):
-        loss, outputs = self.diffusion_nll(
-            model,
-            inputs["input_ids"],
-            inputs["labels"],
-            inputs.get("attention_mask"),
-            return_outputs=True,
-        )
-        return (loss, outputs) if return_outputs else loss
-
-    @torch.no_grad()
-    def prediction_step(self, model, inputs, prediction_loss_only, ignore_keys=None):
-        loss, outputs = self.compute_loss(model, inputs, return_outputs=True)
-        if prediction_loss_only:
-            return (loss.detach(), None, None)
-
-        logits = getattr(outputs, "logits", outputs)
-        if isinstance(logits, torch.Tensor):
-            logits = logits.detach().contiguous()
-        labels = inputs.get("labels")
-        if isinstance(labels, torch.Tensor):
-            labels = labels.detach().contiguous()
-        return (loss.detach(), logits, labels)
+        return (loss, state["outputs"]) if return_outputs else loss

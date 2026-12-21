@@ -79,6 +79,7 @@ dlm_config() {
     case "${1:-}" in
         dream)
             MODEL="Dream-v0-Instruct-7B"
+            MODEL_FAMILY=dream
             RIGHT_SHIFT=True
             LOSS_WEIGHT='cart[geo_p:0.3]'
             GRAD_CKPT=true
@@ -87,6 +88,7 @@ dlm_config() {
             ;;
         llada)
             MODEL="LLaDA-8B-Instruct"
+            MODEL_FAMILY=llada
             RIGHT_SHIFT=False
             LOSS_WEIGHT=scheduler
             GRAD_CKPT=false
@@ -95,6 +97,7 @@ dlm_config() {
             ;;
         llada1.5)
             MODEL="LLaDA-1.5"
+            MODEL_FAMILY=llada1.5
             RIGHT_SHIFT=False
             LOSS_WEIGHT=scheduler
             GRAD_CKPT=false
@@ -244,10 +247,11 @@ _set_dlm_common_overrides() {
         trainer.args.gradient_accumulation_steps=${GRAD_ACCUM}
         trainer.args.ddp_find_unused_parameters=true
         trainer.args.gradient_checkpointing=${GRAD_CKPT}
-        trainer.method_args.right_shift_logits=${RIGHT_SHIFT}
-        trainer.method_args.loss_weight_type="\"${LOSS_WEIGHT}\""
         eval.tofu_dlm.right_shift_logits=${RIGHT_SHIFT}
     )
+    if [[ -n "${LOSS_WEIGHT_OVERRIDE:-}" ]]; then
+        DLM_COMMON+=(trainer.method_args.loss_weight_type="\"${LOSS_WEIGHT_OVERRIDE}\"")
+    fi
 }
 
 tofu_train() {
@@ -270,10 +274,16 @@ tofu_train() {
 
 tofu_unlearn() {
     local trainer=$1 task=$2 forget=$3 retain=$4 holdout=$5 epochs=$6; shift 6
+    local start_model="${START_MODEL:-}"
+    if [[ -z "$start_model" ]]; then
+        [[ -f "$SFT_CKPT/config.json" ]] || die \
+            "missing SFT checkpoint at '$SFT_CKPT'; run scripts/dlm/tofu/retain.sh ${MODEL_FAMILY} ${GPUS} retain100 before unlearning"
+        start_model="$SFT_CKPT"
+    fi
     _set_dlm_common_overrides
     _accelerate_run "${UNLEARN_ACCEL}" src/train.py --config-name=unlearn.yaml \
         experiment=${EXP:-unlearn/tofu/dlm} \
-        model.model_args.pretrained_model_name_or_path=${START_MODEL:-$SFT_CKPT} \
+        model.model_args.pretrained_model_name_or_path=${start_model} \
         trainer=${trainer} \
         task_name=${task} \
         forget_split=${forget} \

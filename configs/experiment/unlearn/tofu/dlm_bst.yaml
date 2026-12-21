@@ -5,6 +5,7 @@ defaults:
   - override /data: unlearn
   - override /data/datasets@data.forget: TOFU_QA_forget
   - override /data/datasets@data.retain: null
+  - override /collator: DiffusionUnlearnDataCollator
   - override /eval: tofu_dlm
 
 forget_split: forget10

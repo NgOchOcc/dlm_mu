@@ -8,6 +8,7 @@ defaults:
   - override /model: LLaDA-8B-Instruct
   - override /trainer: DiffusionFinetune
   - override /data/datasets@data.train: TOFU_QA_full
+  - override /collator: DiffusionSFTDataCollator
   - override /eval: tofu_dlm
 
 mode: finetune
@@ -16,11 +17,7 @@ forget_split: forget10
 holdout_split: holdout10
 retain_logs_path: null
 
-# Dream needs right-shifted logits and CART loss weighting; LLaDA does not.
-# For Dream, also set `override /model: Dream-v0-Instruct-7B` above and add:
-#   trainer.method_args.right_shift_logits: True
-#   trainer.method_args.loss_weight_type: "cart[geo_p:0.3]"
-#   eval.tofu_dlm.right_shift_logits: True
+# Model-specific objective and collation are resolved from model.dlm_training.
 
 eval:
   tofu_dlm:

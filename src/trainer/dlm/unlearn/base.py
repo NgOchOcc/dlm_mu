@@ -1,13 +1,4 @@
-"""Base class for masked-diffusion unlearning trainers.
-
-DLM counterpart of ``trainer/unlearn/base.py``. Whereas the autoregressive
-unlearning trainers get their per-example loss from ``model(**inputs).loss``,
-the DLM trainers build their objective from the masked-diffusion NLL defined in
-``trainer/dlm/base.py::DiffusionFinetuneTrainer``. This class only adds the
-plumbing shared across the concrete methods (reference-model preparation,
-DeepSpeed sharding of the reference model, the per-example forget/retain
-diffusion NLL, and the per-example masked-position loss reduction).
-"""
+"""Shared utilities for masked-diffusion unlearning trainers."""
 
 import copy
 
@@ -19,13 +10,7 @@ from trainer.unlearn.base import UnlearnTrainer
 
 
 class DiffusionUnlearnTrainer(DiffusionFinetuneTrainer, UnlearnTrainer):
-    """Shared behaviour for DLM forget/retain unlearning trainers.
-
-    MRO: ``DiffusionUnlearnTrainer -> DiffusionFinetuneTrainer ->
-    UnlearnTrainer -> FinetuneTrainer``. ``compute_loss``/``prediction_step``
-    resolve to the diffusion implementations, while ``_prepare_deepspeed``
-    comes from ``UnlearnTrainer``.
-    """
+    """Combine diffusion NLL training with generic unlearning utilities."""
 
     def _prepare_ref_model(self, model):
         ref_model = copy.deepcopy(model).to(self.accelerator.device)
@@ -36,69 +21,40 @@ class DiffusionUnlearnTrainer(DiffusionFinetuneTrainer, UnlearnTrainer):
             ref_model = self.accelerator.prepare_model(ref_model, evaluation_mode=True)
         return ref_model
 
-    def forget_nll(self, model, forget_inputs, return_outputs=False):
+    def _batch_nll(self, model, batch, return_outputs=False):
         return self.diffusion_nll(
             model,
-            forget_inputs["input_ids"],
-            forget_inputs["labels"],
-            forget_inputs.get("attention_mask", None),
+            batch["input_ids"],
+            batch["labels"],
+            batch.get("attention_mask"),
             return_outputs=return_outputs,
         )
+
+    def forget_nll(self, model, forget_inputs, return_outputs=False):
+        return self._batch_nll(model, forget_inputs, return_outputs)
 
     def retain_nll(self, model, retain_inputs, return_outputs=False):
-        return self.diffusion_nll(
-            model,
-            retain_inputs["input_ids"],
-            retain_inputs["labels"],
-            retain_inputs.get("attention_mask", None),
-            return_outputs=return_outputs,
-        )
+        return self._batch_nll(model, retain_inputs, return_outputs)
 
     def optional_retain_loss(self, model, inputs):
-        """Retain diffusion NLL, or ``0.0`` when no retain batch is present.
-
-        Forget-only runs remove the retain dataset entirely (``ForgetRetainDataset``
-        with ``retain=None``), so ``inputs`` carries just the ``"forget"`` key. The
-        forget/retain trainers call this instead of indexing ``inputs["retain"]``
-        directly so the retain term drops out cleanly (no forward pass) rather than
-        raising ``KeyError``. Behaviour is unchanged when a retain batch is present.
-        """
-        retain_inputs = inputs.get("retain", None)
-        if retain_inputs is None:
-            return 0.0
-        return self.retain_nll(model, retain_inputs)
+        """Return retain NLL, or zero for a forget-only batch."""
+        retain_inputs = inputs.get("retain")
+        return 0.0 if retain_inputs is None else self.retain_nll(model, retain_inputs)
 
     def _per_example_nll(
         self, logits, input_ids, loss_weights, masked_mask, maskable_mask
     ):
-        """Per-example weighted diffusion NLL, averaged over answer tokens.
-
-        Shared by DiffusionNPO (policy vs reference) and DiffusionSimNPO
-        (reference-free). Operates on artifacts from ``_sample_and_denoise`` so
-        callers can compare policy/reference on an identical noised sequence.
-        """
+        """Return weighted diffusion NLL per example."""
         token_nll = F.cross_entropy(logits.transpose(1, 2), input_ids, reduction="none")
         token_nll = token_nll * loss_weights * masked_mask.to(token_nll.dtype)
         return token_nll.sum(-1) / maskable_mask.sum(-1).clamp_min(1)
 
     def _log_probs(self, logits):
-        """Policy log-probabilities on the tokenizer vocabulary.
-
-        The LM head is wider than the tokenizer (LLaDA: 126464 vs 126349) and the
-        tail ids never decode, so both the target and the policy are normalised
-        over the tokenizer's vocabulary only -- otherwise the two distributions
-        would live on different supports.
-        """
+        """Normalize over tokenizer tokens, excluding unused LM-head tail IDs."""
         return F.log_softmax(logits[..., : self.vocab_size].float(), dim=-1)
 
     def _forbidden_unlearning_token_ids(self):
-        """Tokenizer/control ids that must not participate in a forget objective.
-
-        ``all_special_ids`` is not sufficient for the supported chat templates:
-        Dream's ``im_end`` and LLaDA's ``eot_id`` may be ordinary added tokens.
-        Include the derived assistant-turn terminator as well as the conventional
-        BOS/EOS/PAD/MASK ids, and keep only ids on the tokenizer-vocabulary axis.
-        """
+        """Return cached special/control IDs excluded from forgetting."""
         cached = getattr(self, "_forbidden_unlearning_token_ids_cache", None)
         if cached is not None:
             return cached
@@ -136,12 +92,7 @@ class DiffusionUnlearnTrainer(DiffusionFinetuneTrainer, UnlearnTrainer):
         return cached.to(device)
 
     def _condition_on_unlearning_vocabulary(self, log_scores):
-        """Set forbidden-token mass to zero and renormalize over lexical tokens.
-
-        The input may be logits or already-normalized log probabilities. Returning
-        log probabilities with ``-inf`` on the forbidden set makes special tokens
-        absent from both the target and policy sides of a forget objective.
-        """
+        """Remove forbidden-token mass and renormalize over lexical tokens."""
         if log_scores.shape[-1] != self.vocab_size:
             raise ValueError(
                 f"expected vocabulary axis {self.vocab_size}, got {log_scores.shape[-1]}"

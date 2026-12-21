@@ -46,7 +46,7 @@ target_subject: null
 
 # Diffusion-specific knobs consumed by the DLM metric handlers.
 scheduler_name: LinearAlphaScheduler
-right_shift_logits: False  # set True for Dream
+right_shift_logits: ${model.dlm_training.right_shift_logits}
 
 # Utility subsampling, applied after the per-entity subject filter. MMLU is
 # capped at 100 per entity, matching the reference. utility_max_samples only

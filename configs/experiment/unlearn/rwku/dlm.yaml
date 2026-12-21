@@ -23,12 +23,10 @@ defaults:
   - override /data: unlearn
   - override /data/datasets@data.forget: RWKU_forget_pair
   - override /data/datasets@data.retain: null
+  - override /collator: DiffusionUnlearnDataCollator
   - override /eval: rwku_dlm
 
-# Dream: also set `override /model: Dream-v0-Instruct-7B` above and pass on CLI:
-#   trainer.method_args.right_shift_logits: True
-#   trainer.method_args.loss_weight_type: "cart[geo_p:0.3]"
-#   eval.rwku_dlm.right_shift_logits: True
+# Model-specific objective details come from model.dlm_training.
 
 data:
   anchor: forget

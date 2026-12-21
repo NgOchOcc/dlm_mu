@@ -9,6 +9,7 @@ defaults:
   - override /data: unlearn
   - override /data/datasets@data.forget: TOFU_QA_forget
   - override /data/datasets@data.retain: TOFU_QA_retain
+  - override /collator: DiffusionUnlearnDataCollator
   - override /eval: tofu_dlm
 
 forget_split: forget10
@@ -16,11 +17,7 @@ retain_split: retain90
 holdout_split: holdout10
 question_key: "question"
 
-# Dream needs right-shifted logits and the CART loss weighting; LLaDA does not.
-# For Dream, also set `override /model: Dream-v0-Instruct-7B` above and add:
-#   trainer.method_args.right_shift_logits: True
-#   trainer.method_args.loss_weight_type: "cart[geo_p:0.3]"
-#   eval.tofu_dlm.right_shift_logits: True
+# Model-specific objective and collation are resolved from model.dlm_training.
 
 eval:
   tofu_dlm:

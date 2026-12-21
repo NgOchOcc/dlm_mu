@@ -1,6 +1,12 @@
 # Diffusion Language Model config (LLaDA-8B-Instruct).
 # Loaded via model/dlm.py (dllm package), not the autoregressive AutoModelForCausalLM path.
 model_type: dlm
+dlm_training:
+  family: llada
+  scheduler_name: LinearAlphaScheduler
+  loss_weight_type: scheduler
+  right_shift_logits: false
+  sft_collator: llada
 model_args:
   pretrained_model_name_or_path: "GSAI-ML/LLaDA-8B-Instruct"
   torch_dtype: bfloat16

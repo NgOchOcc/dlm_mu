@@ -27,18 +27,14 @@ args:
   # DLM forward takes only input_ids/attention_mask; keep `labels` from being dropped.
   remove_unused_columns: False
 method_args:
-  # Set right_shift_logits: True and loss_weight_type: "cart[geo_p:0.3]" for Dream.
-  scheduler_name: LinearAlphaScheduler
+  # Resolve model-specific objective details from the selected model profile.
+  # Dream: CART + right shift. LLaDA/LLaDA-1.5: scheduler + no shift.
+  model_family: ${model.dlm_training.family}
+  scheduler_name: ${model.dlm_training.scheduler_name}
   time_epsilon: 1e-3
-  loss_weight_type: scheduler
+  loss_weight_type: ${model.dlm_training.loss_weight_type}
   loss_norm_type: token
-  right_shift_logits: False
-  # Teach the model to terminate inside the fixed generation block: supervise the
-  # response region out to this many tokens (counted from the first answer token),
-  # replacing the chat template's post-answer scaffold and any leftover positions
-  # with EOS targets. Matches the eval generation max_new_tokens so the training
-  # and inference response blocks are identical -- without this the model never
-  # sees what should fill the tail of the block and fills it by repeating the
-  # answer at decode time. Set to null to fall back to the legacy objective
-  # (answer + trailing scaffold, no explicit termination signal).
-  eos_pad_to: 128
+  right_shift_logits: ${model.dlm_training.right_shift_logits}
+  # null follows the canonical dLLM SFT collators. Set an integer only for the
+  # legacy fixed-response-block experiment.
+  eos_pad_to: null

@@ -13,16 +13,14 @@ defaults:
   - override /model: LLaDA-8B-Instruct
   - override /trainer: DiffusionFinetune
   - override /data/datasets@data.train: MUSE_knowmem_sft
+  - override /collator: DiffusionSFTDataCollator
   - override /eval: muse_dlm
   - override /data: finetune
 
 mode: finetune
 data_split: News
 
-# Dream needs right-shifted logits and CART loss weighting; LLaDA does not.
-#   trainer.method_args.right_shift_logits: True
-#   trainer.method_args.loss_weight_type: "cart[geo_p:0.3]"
-#   eval.muse_dlm.right_shift_logits: True
+# Model-specific objective details come from model.dlm_training.
 
 data:
   train:

@@ -3,7 +3,6 @@ set -euo pipefail
 umask 0000
 cd "$(dirname "$0")/../../.." || exit 1
 
-export LOSS_WEIGHT_OVERRIDE="${LOSS_WEIGHT_OVERRIDE:-scheduler}"
 source scripts/dlm/lib.sh
 
 OUTPUT_ROOT="${OUTPUT_ROOT:-saves}"

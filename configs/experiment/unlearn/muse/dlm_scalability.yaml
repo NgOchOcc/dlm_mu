@@ -9,6 +9,7 @@ defaults:
   - override /data: unlearn
   - override /data/datasets@data.forget: MUSE_forget_scal
   - override /data/datasets@data.retain: MUSE_retain
+  - override /collator: DiffusionUnlearnDataCollator
   - override /eval: muse_dlm
 
 data_split: News

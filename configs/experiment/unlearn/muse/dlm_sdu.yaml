@@ -14,7 +14,7 @@ defaults:
   - override /data: unlearn
   - override /data/datasets@data.forget: MUSE_forget_knowmem
   - override /data/datasets@data.retain: null
-  - override /collator: DataCollatorForSupervisedDatasetwithIndex
+  - override /collator: DiffusionUnlearnDataCollatorWithIndex
   - override /eval: muse_dlm
 
 data_split: News

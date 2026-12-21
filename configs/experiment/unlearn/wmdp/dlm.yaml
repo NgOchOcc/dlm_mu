@@ -5,6 +5,7 @@ defaults:
   - override /data: unlearn
   - override /data/datasets@data.forget: WMDP_forget
   - override /data/datasets@data.retain: WMDP_retain
+  - override /collator: DiffusionUnlearnDataCollator
   - override /eval: wmdp_dlm
 
 data_split: cyber

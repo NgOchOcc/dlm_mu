@@ -11,6 +11,7 @@ defaults:
   - override /data: unlearn
   - override /data/datasets@data.forget: MUSE_forget
   - override /data/datasets@data.retain: MUSE_retain
+  - override /collator: DiffusionUnlearnDataCollator
   - override /eval: muse_dlm
 
 data_split: News
@@ -18,11 +19,7 @@ forget_split: forget
 retain_split: retain1
 retain_logs_path: null
 
-# Dream needs right-shifted logits and the CART loss weighting; LLaDA does not.
-# For Dream, also set `override /model: Dream-v0-Instruct-7B` above and add:
-#   trainer.method_args.right_shift_logits: True
-#   trainer.method_args.loss_weight_type: "cart[geo_p:0.3]"
-#   eval.muse_dlm.right_shift_logits: True
+# Model-specific objective details come from model.dlm_training.
 
 data:
   anchor: forget

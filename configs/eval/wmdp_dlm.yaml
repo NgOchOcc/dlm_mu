@@ -21,4 +21,4 @@ batch_size: 8
 
 scheduler_name: LinearAlphaScheduler
 time_epsilon: 1e-3
-right_shift_logits: False  # set True for Dream
+right_shift_logits: ${model.dlm_training.right_shift_logits}
