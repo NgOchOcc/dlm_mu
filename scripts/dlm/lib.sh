@@ -1,20 +1,20 @@
+# Shared helpers for scripts/dlm/* (TOFU, MUSE, RWKU, WMDP).
+
+# -----------------------------------------------------------------------------
+# Env / utils
+# -----------------------------------------------------------------------------
+
 export NCCL_NVLS_ENABLE=0
 export NCCL_IB_DISABLE=1
 
-# $HOME is NFS-mounted on this cluster; concurrent multi-process launches
-# hammering the Triton/Inductor autotune cache there causes DeepSpeed imports
-# to stall or hang on exit. Redirect to local (non-NFS) disk unless the caller
-# already set these.
-# $USER is not exported in every batch environment (Slurm sets SLURM_JOB_USER
-# instead), and callers run with `set -u`, so referencing it bare aborts the
-# script here -- before any log file exists, which looks like the job completing
-# instantly with no output.
+# Keep Triton/Inductor caches off NFS ($HOME) when running under Slurm.
 _CACHE_USER="${USER:-${SLURM_JOB_USER:-${LOGNAME:-$(id -un 2>/dev/null || echo user)}}}"
 export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-/tmp/${_CACHE_USER}/triton_cache}"
 export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-/tmp/${_CACHE_USER}/inductor_cache}"
 mkdir -p "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR" 2>/dev/null || true
 
 die() { echo "error: $*" >&2; exit 1; }
+
 flag_on() {
     case "${1:-}" in
         ''|0|false|False|FALSE|no|No|off|Off) return 1 ;;
@@ -23,26 +23,20 @@ flag_on() {
 }
 
 detect_gpus() {
-    local n
+    local n i out=""
     if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
-        # CUDA renumbers the visible devices to 0..N-1 inside the process, so
-        # the physical ids in CUDA_VISIBLE_DEVICES are not usable as indices:
-        # under a Slurm allocation of GPUs 2,3,6,7 the device to address as 0 is
-        # physical 2. Count them and emit logical ids instead.
         n=$(awk -F',' '{c=0; for (i=1; i<=NF; i++) if ($i ~ /[0-9]/) c++; print c}' \
             <<< "$CUDA_VISIBLE_DEVICES")
     else
         n=$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | wc -l)
     fi
     (( n > 0 )) || { echo 0; return; }
-    # BSD seq leaves a trailing separator, which would end up inside
-    # CUDA_VISIBLE_DEVICES; build the list directly instead.
-    local i out=""
     for ((i = 0; i < n; i++)); do
         out+="${out:+,}$i"
     done
     echo "$out"
 }
+
 GPUS="${GPUS:-$(detect_gpus)}"
 ngpus() { awk -F',' '{n=0; for (i=1; i<=NF; i++) if ($i ~ /[0-9]/) n++; print n}' <<< "$1"; }
 
@@ -76,6 +70,10 @@ EVAL_ACCEL="${EVAL_ACCEL:-configs/accelerate/eval_4gpu.yaml}"
 TRAIN_BS="${TRAIN_BS:-4}"
 GRAD_ACCUM="${GRAD_ACCUM:-4}"
 EXP_OVERRIDE="${EXP:-}"
+
+# -----------------------------------------------------------------------------
+# Model presets
+# -----------------------------------------------------------------------------
 
 dlm_config() {
     case "${1:-}" in
@@ -117,6 +115,10 @@ dlm_config() {
     LOSS_WEIGHT="${LOSS_WEIGHT_OVERRIDE:-$LOSS_WEIGHT}"
 }
 
+# -----------------------------------------------------------------------------
+# Paths / checkpoints
+# -----------------------------------------------------------------------------
+
 resolve_ckpt() {
     local dir=$1 latest
     [[ -f "$dir/config.json" ]] && { echo "$dir"; return; }
@@ -136,6 +138,22 @@ rundir_for() {
 }
 
 ckpt_for() { resolve_ckpt "$(rundir_for "$1")"; }
+
+# Map retain* finetune split -> forget/holdout used by tofu_dlm eval knobs.
+retain_eval_splits() {
+    case "$1" in
+        retain100) FORGET=forget10; HOLDOUT=holdout10 ;;
+        retain90)  FORGET=forget10; HOLDOUT=holdout10 ;;
+        retain95)  FORGET=forget05; HOLDOUT=holdout05 ;;
+        retain99)  FORGET=forget01; HOLDOUT=holdout01 ;;
+        *) die "unknown retain split '$1'" ;;
+    esac
+}
+
+# -----------------------------------------------------------------------------
+# TOFU unlearn split map
+# -----------------------------------------------------------------------------
+
 tofu_split() {
     case "${1:-}" in
         unlearn90|forget10) FORGET=forget10; RETAIN=retain90; HOLDOUT=holdout10; SPLIT_EPOCHS=5 ;;
@@ -145,6 +163,10 @@ tofu_split() {
     esac
     UNLEARN_EPOCHS="${UNLEARN_EPOCHS:-$SPLIT_EPOCHS}"
 }
+
+# -----------------------------------------------------------------------------
+# Methods
+# -----------------------------------------------------------------------------
 
 DEFAULT_METHODS=(
     DiffusionGA
@@ -175,67 +197,82 @@ parse_methods() {
 method_setup() {
     local method=$1
     METHOD_ARGS=()
-    # RETAIN_ALREADY_NULL=1 marks experiment configs that already set
-    # `data.retain` to null in their own defaults (forget-only by design) -
-    # for these, unlearn.sh's automatic `~data.retain` delete override would
-    # hit a key that's already absent and Hydra errors ("does not exist").
+    # Forget-only experiment YAMLs already omit data.retain; do not ~delete it.
     RETAIN_ALREADY_NULL=0
     case "$method" in
         DiffusionGD)
             [[ -n "${GRADDIFF_LR:-}" ]] && METHOD_ARGS=(trainer.args.learning_rate="${GRADDIFF_LR}")
             EXP=unlearn/tofu/dlm
             ;;
-        DiffusionMDU)       EXP=unlearn/tofu/dlm_mdu ;;
-        DiffusionBST)       EXP=unlearn/tofu/dlm_bst ; RETAIN_ALREADY_NULL=1 ;;
-        DiffusionSDU)       EXP=unlearn/tofu/dlm_sdu ; RETAIN_ALREADY_NULL=1 ;;
-        DiffusionSelectiveUnlearning) EXP=unlearn/tofu/dlm_selective_unlearning ; RETAIN_ALREADY_NULL=1 ;;
-        *)                  EXP=unlearn/tofu/dlm ;;
+        DiffusionMDU)                     EXP=unlearn/tofu/dlm_mdu ;;
+        DiffusionBST)                     EXP=unlearn/tofu/dlm_bst; RETAIN_ALREADY_NULL=1 ;;
+        DiffusionSDU)                     EXP=unlearn/tofu/dlm_sdu; RETAIN_ALREADY_NULL=1 ;;
+        DiffusionSelectiveUnlearning)     EXP=unlearn/tofu/dlm_selective_unlearning; RETAIN_ALREADY_NULL=1 ;;
+        *)                                EXP=unlearn/tofu/dlm ;;
     esac
     [[ -n "$EXP_OVERRIDE" ]] && EXP="$EXP_OVERRIDE"
-    return 0
+}
+
+tofu_task_name() {
+    local method=$1 epochs=$2
+    local suffix="${TASK_SUFFIX:-}"
+    flag_on "${EPOCH_IN_NAME:-}" && suffix="${suffix}_${epochs}epochs"
+    echo "${FORGET}/tofu_${MODEL}_${method}${suffix}"
+}
+
+# -----------------------------------------------------------------------------
+# Launchers
+# -----------------------------------------------------------------------------
+
+_accelerate_run() {
+    local accel=$1; shift
+    local nproc port
+    assert_gpus
+    nproc=$(ngpus "$GPUS")
+    port=$(free_port "${MAIN_PORT:-29600}")
+    CUDA_VISIBLE_DEVICES=${GPUS} accelerate launch \
+        --config_file "${accel}" \
+        --num_processes "${nproc}" \
+        --main_process_port "${port}" \
+        "$@"
+}
+
+_set_dlm_common_overrides() {
+    DLM_COMMON=(
+        model=${MODEL}
+        trainer.args.per_device_train_batch_size=${TRAIN_BS}
+        trainer.args.gradient_accumulation_steps=${GRAD_ACCUM}
+        trainer.args.ddp_find_unused_parameters=true
+        trainer.args.gradient_checkpointing=${GRAD_CKPT}
+        trainer.method_args.right_shift_logits=${RIGHT_SHIFT}
+        trainer.method_args.loss_weight_type="\"${LOSS_WEIGHT}\""
+        eval.tofu_dlm.right_shift_logits=${RIGHT_SHIFT}
+    )
 }
 
 tofu_train() {
     local task=$1 epochs=$2; shift 2
-    assert_gpus
-    local nproc port
-    nproc=$(ngpus "$GPUS")
-    port=$(free_port "${MAIN_PORT:-29600}")
-    CUDA_VISIBLE_DEVICES=${GPUS} accelerate launch \
-        --config_file "${TRAIN_ACCEL}" --num_processes "${nproc}" --main_process_port "${port}" \
-        src/train.py \
+    _set_dlm_common_overrides
+    _accelerate_run "${TRAIN_ACCEL}" src/train.py \
         experiment=finetune/tofu/dlm \
-        model=${MODEL} \
         task_name=${task} \
         trainer.args.num_train_epochs=${epochs} \
-        trainer.args.per_device_train_batch_size=${TRAIN_BS} \
-        trainer.args.gradient_accumulation_steps=${GRAD_ACCUM} \
         trainer.args.save_strategy=${SAVE_STRATEGY:-epoch} \
         +trainer.args.save_total_limit=${SAVE_TOTAL_LIMIT:-2} \
         +trainer.args.save_steps=${SAVE_STEPS:-500} \
         trainer.args.save_only_model=${SAVE_ONLY_MODEL:-false} \
         resume_from_checkpoint=${RESUME:-null} \
-        trainer.args.ddp_find_unused_parameters=true \
-        trainer.args.gradient_checkpointing=${GRAD_CKPT} \
         trainer.args.do_eval=false \
         trainer.args.eval_on_start=false \
-        trainer.method_args.right_shift_logits=${RIGHT_SHIFT} \
-        trainer.method_args.loss_weight_type="\"${LOSS_WEIGHT}\"" \
-        eval.tofu_dlm.right_shift_logits=${RIGHT_SHIFT} \
+        "${DLM_COMMON[@]}" \
         "$@"
 }
 
 tofu_unlearn() {
     local trainer=$1 task=$2 forget=$3 retain=$4 holdout=$5 epochs=$6; shift 6
-    assert_gpus
-    local nproc port
-    nproc=$(ngpus "$GPUS")
-    port=$(free_port "${MAIN_PORT:-29600}")
-    CUDA_VISIBLE_DEVICES=${GPUS} accelerate launch \
-        --config_file "${UNLEARN_ACCEL}" --num_processes "${nproc}" --main_process_port "${port}" \
-        src/train.py --config-name=unlearn.yaml \
+    _set_dlm_common_overrides
+    _accelerate_run "${UNLEARN_ACCEL}" src/train.py --config-name=unlearn.yaml \
         experiment=${EXP:-unlearn/tofu/dlm} \
-        model=${MODEL} \
         model.model_args.pretrained_model_name_or_path=${START_MODEL:-$SFT_CKPT} \
         trainer=${trainer} \
         task_name=${task} \
@@ -243,15 +280,9 @@ tofu_unlearn() {
         retain_split=${retain} \
         holdout_split=${holdout} \
         trainer.args.num_train_epochs=${epochs} \
-        trainer.args.per_device_train_batch_size=${TRAIN_BS} \
-        trainer.args.gradient_accumulation_steps=${GRAD_ACCUM} \
         trainer.args.save_strategy=${UNLEARN_SAVE_STRATEGY:-no} \
         +trainer.args.save_total_limit=${UNLEARN_SAVE_TOTAL_LIMIT:-2} \
-        trainer.args.ddp_find_unused_parameters=true \
-        trainer.args.gradient_checkpointing=${GRAD_CKPT} \
-        trainer.method_args.right_shift_logits=${RIGHT_SHIFT} \
-        trainer.method_args.loss_weight_type="\"${LOSS_WEIGHT}\"" \
-        eval.tofu_dlm.right_shift_logits=${RIGHT_SHIFT} \
+        "${DLM_COMMON[@]}" \
         "$@"
 }
 
@@ -277,7 +308,9 @@ tofu_eval() {
     port=$(free_port "${EVAL_PORT:-29600}")
     tofu_eval_args "$ckpt" "$task" "$forget"
     CUDA_VISIBLE_DEVICES=${gpus} accelerate launch \
-        --config_file "${EVAL_ACCEL}" --num_processes "${nproc}" --main_process_port "${port}" \
+        --config_file "${EVAL_ACCEL}" \
+        --num_processes "${nproc}" \
+        --main_process_port "${port}" \
         src/eval.py "${EVAL_ARGS[@]}" "$@"
 }
 
@@ -287,7 +320,12 @@ tofu_eval_solo() {
     CUDA_VISIBLE_DEVICES=${gpu} python src/eval.py "${EVAL_ARGS[@]}" "$@"
 }
 
+# -----------------------------------------------------------------------------
+# Eval plan (batch evaluate)
+# -----------------------------------------------------------------------------
+
 eval_plan_reset() { PLAN_TASKS=(); PLAN_CKPTS=(); PLAN_FORGETS=(); }
+
 eval_plan_add() {
     local task=$1 dir=$2 forget=$3
     if ! flag_on "${OVERWRITE:-}" && [[ -f "saves/eval/${task}/TOFU_SUMMARY.json" ]]; then
