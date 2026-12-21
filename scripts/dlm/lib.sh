@@ -83,8 +83,6 @@ dlm_config() {
             RIGHT_SHIFT=True
             LOSS_WEIGHT='cart[geo_p:0.3]'
             GRAD_CKPT=true
-            FINETUNE_EPOCHS=150
-            SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_150_epochs"
             ;;
         llada)
             MODEL="LLaDA-8B-Instruct"
@@ -92,8 +90,6 @@ dlm_config() {
             RIGHT_SHIFT=False
             LOSS_WEIGHT=scheduler
             GRAD_CKPT=false
-            FINETUNE_EPOCHS=150
-            SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_150epochs"
             ;;
         llada1.5)
             MODEL="LLaDA-1.5"
@@ -101,16 +97,20 @@ dlm_config() {
             RIGHT_SHIFT=False
             LOSS_WEIGHT=scheduler
             GRAD_CKPT=false
-            FINETUNE_EPOCHS=150
-            SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_150epochs"
             ;;
         *)
             die "usage: <script> <dream|llada|llada1.5> [gpus] [...]"
             ;;
     esac
-    RETAIN90_DIR="saves/finetune/tofu_${MODEL}_retain90_150epochs"
-    RETAIN95_DIR="saves/finetune/tofu_${MODEL}_retain95_150epochs"
-    RETAIN99_DIR="saves/finetune/tofu_${MODEL}_retain99_150epochs"
+    FINETUNE_EPOCHS="${SFT_EPOCHS:-150}"
+    if [[ "$MODEL_FAMILY" == dream ]]; then
+        SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_${FINETUNE_EPOCHS}_epochs"
+    else
+        SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_${FINETUNE_EPOCHS}epochs"
+    fi
+    RETAIN90_DIR="saves/finetune/tofu_${MODEL}_retain90_${FINETUNE_EPOCHS}epochs"
+    RETAIN95_DIR="saves/finetune/tofu_${MODEL}_retain95_${FINETUNE_EPOCHS}epochs"
+    RETAIN99_DIR="saves/finetune/tofu_${MODEL}_retain99_${FINETUNE_EPOCHS}epochs"
 
     SFT_CKPT=$(resolve_ckpt "$SFT_DIR")
     GPUS="${2:-$GPUS}"
@@ -277,7 +277,7 @@ tofu_unlearn() {
     local start_model="${START_MODEL:-}"
     if [[ -z "$start_model" ]]; then
         [[ -f "$SFT_CKPT/config.json" ]] || die \
-            "missing SFT checkpoint at '$SFT_CKPT'; run scripts/dlm/tofu/retain.sh ${MODEL_FAMILY} ${GPUS} retain100 before unlearning"
+            "missing SFT checkpoint at '$SFT_CKPT'; run SFT_EPOCHS=${FINETUNE_EPOCHS} bash scripts/dlm/tofu/retain.sh ${MODEL_FAMILY} ${GPUS} retain100 first"
         start_model="$SFT_CKPT"
     fi
     _set_dlm_common_overrides

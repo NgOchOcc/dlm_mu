@@ -9,6 +9,9 @@ cd "$(dirname "$0")/../../.." || exit 1
 source scripts/dlm/lib.sh
 
 # --- 1. args ---
+# EPOCHS controls this SFT run. Export it as SFT_EPOCHS before resolving paths,
+# so the checkpoint directory always records the actual epoch count.
+export SFT_EPOCHS="${EPOCHS:-${SFT_EPOCHS:-150}}"
 dlm_config "${1:-}" "${2:-}"
 split="${3:-retain100}"
 if (( $# > 3 )); then shift 3; else shift $#; fi
@@ -33,7 +36,7 @@ esac
 retain_eval_splits "$split"
 rundir="$(rundir_for "$split")"
 task="$(basename "$rundir")"
-epochs="${EPOCHS:-$FINETUNE_EPOCHS}"
+epochs="$FINETUNE_EPOCHS"
 
 # --- 3. resume / skip if already done ---
 ckpt="$(resolve_ckpt "$rundir")"
