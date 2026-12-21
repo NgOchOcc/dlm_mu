@@ -14,10 +14,10 @@ EPOCHS=150 bash scripts/dlm/tofu/retain.sh <model> "$GPUS" <split>
 ```
 
 ```bash
-EPOCHS=150 bash scripts/dlm/tofu/retain.sh dream    "$GPUS" retain100
-EPOCHS=150 bash scripts/dlm/tofu/retain.sh llada    "$GPUS" retain99
-EPOCHS=150 bash scripts/dlm/tofu/retain.sh llada1.5 "$GPUS" retain95
-EPOCHS=150 bash scripts/dlm/tofu/retain.sh llada    "$GPUS" retain90
+EPOCHS=50 bash scripts/dlm/tofu/retain.sh llada    "$GPUS" retain100
+EPOCHS=50 bash scripts/dlm/tofu/retain.sh llada    "$GPUS" retain99
+EPOCHS=50 bash scripts/dlm/tofu/retain.sh llada1.5 "$GPUS" retain95
+EPOCHS=50 bash scripts/dlm/tofu/retain.sh llada    "$GPUS" retain90
 ```
 
 ## TOFU unlearning
