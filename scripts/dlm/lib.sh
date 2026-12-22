@@ -72,7 +72,7 @@ else
 fi
 TRAIN_ACCEL="${TRAIN_ACCEL:-$_ACCEL_DEFAULT}"
 UNLEARN_ACCEL="${UNLEARN_ACCEL:-$_ACCEL_DEFAULT}"
-EVAL_ACCEL="${EVAL_ACCEL:-configs/accelerate/eval_4gpu.yaml}"
+EVAL_ACCEL="${EVAL_ACCEL:-configs/accelerate/eval_multigpu.yaml}"
 TRAIN_BS="${TRAIN_BS:-4}"
 GRAD_ACCUM="${GRAD_ACCUM:-4}"
 EXP_OVERRIDE="${EXP:-}"
@@ -84,37 +84,43 @@ dlm_config() {
             RIGHT_SHIFT=True
             LOSS_WEIGHT='cart[geo_p:0.3]'
             GRAD_CKPT=true
-            FINETUNE_EPOCHS=150
-            SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_150_epochs"
             ;;
         llada)
             MODEL="LLaDA-8B-Instruct"
             RIGHT_SHIFT=False
             LOSS_WEIGHT=scheduler
             GRAD_CKPT=false
-            FINETUNE_EPOCHS=150
-            SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_150epochs"
             ;;
         llada1.5)
             MODEL="LLaDA-1.5"
             RIGHT_SHIFT=False
             LOSS_WEIGHT=scheduler
             GRAD_CKPT=false
-            FINETUNE_EPOCHS=150
-            SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_150epochs"
             ;;
         *)
             die "usage: <script> <dream|llada|llada1.5> [gpus] [...]"
             ;;
     esac
-    RETAIN90_DIR="saves/finetune/tofu_${MODEL}_retain90_150epochs"
-    RETAIN95_DIR="saves/finetune/tofu_${MODEL}_retain95_150epochs"
-    RETAIN99_DIR="saves/finetune/tofu_${MODEL}_retain99_150epochs"
+    # TOFU SFT models: the target (retain100 = TOFU full) and the retain references, trained FINETUNE_EPOCHS epochs
+    FINETUNE_EPOCHS="${FINETUNE_EPOCHS:-150}"
+    SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_${FINETUNE_EPOCHS}epochs"
+    RETAIN90_DIR="saves/finetune/tofu_${MODEL}_retain90_${FINETUNE_EPOCHS}epochs"
+    RETAIN95_DIR="saves/finetune/tofu_${MODEL}_retain95_${FINETUNE_EPOCHS}epochs"
+    RETAIN99_DIR="saves/finetune/tofu_${MODEL}_retain99_${FINETUNE_EPOCHS}epochs"
 
     SFT_CKPT=$(resolve_ckpt "$SFT_DIR")
     GPUS="${2:-$GPUS}"
     GRAD_CKPT="${GRAD_CKPT_OVERRIDE:-$GRAD_CKPT}"
     LOSS_WEIGHT="${LOSS_WEIGHT_OVERRIDE:-$LOSS_WEIGHT}"
+}
+
+# Per-device batch (at most TRAIN_BS) and gradient accumulation giving an effective batch of $1 on the GPUs in $GPUS.
+set_batch() {
+    local n; n=$(ngpus "$GPUS")
+    (( TRAIN_BS * n <= $1 )) || TRAIN_BS=$(( $1 / n ))
+    GRAD_ACCUM=$(( $1 / (TRAIN_BS * n) ))
+    (( TRAIN_BS * GRAD_ACCUM * n == $1 )) || die "effective batch $1 does not split over $n GPU(s)"
+    export TRAIN_BS GRAD_ACCUM
 }
 
 resolve_ckpt() {

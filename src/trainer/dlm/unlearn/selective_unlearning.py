@@ -153,7 +153,7 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         "wars",
     }
 
-    def __init__(self, beta=1.0, preserve_weight=1.0, *args, **kwargs):
+    def __init__(self, beta=1.0, preserve_weight=1.0, cf_preserve_weight=0.0, *args, **kwargs):
         beta = float(beta)
         preserve_weight = float(preserve_weight)
         if not math.isfinite(beta) or beta < 0.0:
@@ -167,6 +167,7 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         super().__init__(*args, **kwargs)
         self.beta = beta
         self.preserve_weight = preserve_weight
+        self.cf_preserve_weight = float(cf_preserve_weight)
         self.mask_id = self.processing_class.mask_token_id
         self.pad_id = self.processing_class.pad_token_id
         self.vocab_size = len(self.processing_class)
@@ -340,4 +341,11 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         forget_loss   = self._reduce(per_token, forget_mask, torch.ones_like(per_token))
         preserve_loss = self._reduce(per_token, preserve_mask, torch.ones_like(per_token))
         loss          = forget_loss + self.preserve_weight * preserve_loss
+        if self.cf_preserve_weight:
+            # KL(p_theta0(.|M(x;K),y_t) || p_theta(.|M(x;K),y_t)) at forget positions
+            cf_outputs    = self._postprocess_outputs(model(input_ids=counterfactual, attention_mask=attention_mask))
+            log_p_cf_stud = self._log_probs(cf_outputs.logits[masked])
+            cf_kl         = (log_p_cf.exp() * (log_p_cf - log_p_cf_stud)).sum(-1)
+            cf_per_token  = torch.zeros_like(per_token).masked_scatter(masked, cf_kl)
+            loss          = loss + self.cf_preserve_weight * self._reduce(cf_per_token, forget_mask, torch.ones_like(per_token))
         return (loss, state["outputs"]) if return_outputs else loss

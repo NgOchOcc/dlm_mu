@@ -6,7 +6,7 @@ cd "$(git rev-parse --show-toplevel)"
 export PATH=/prj/corp/airesearch/lasvegas/vol11-scratch/nluu/miniconda3/envs/unlearning/bin:$PATH
 export HF_HOME=/prj/corp/airesearch/lasvegas/vol20-scratch/gnguyenn/.cache/hf_cache HF_DATASETS_OFFLINE=1
 
-export UNLEARN_ACCEL="${UNLEARN_ACCEL:-configs/accelerate/dlm_config_nooffload_4gpu.yaml}"
+export UNLEARN_ACCEL="${UNLEARN_ACCEL:-configs/accelerate/dlm_config_nooffload.yaml}"
 export UNLEARN_SAVE_STRATEGY=epoch UNLEARN_SAVE_TOTAL_LIMIT=5 NO_EVAL=1
 BETA="${BETA:-10.0}" PRESERVE_WEIGHT="${PRESERVE_WEIGHT:-1.0}"
 

@@ -97,9 +97,9 @@ def target(model, shim, p, mask_id, V):
 
 def plot_pair(info, results, names, tok, path, q=None):
     n = len(info["gold"])
-    W, H = 2.9 * len(names) + 1.2, 1.55 * n + 1.3
+    W, H = max(2.9 * len(names) + 1.2, 9.0), 1.55 * n + 1.3
     fig, axes = plt.subplots(n, len(names), figsize=(W, H), squeeze=False)
-    fig.subplots_adjust(left=2.2 / W, right=1 - 0.6 / W, top=1 - 1.05 / H, bottom=0.3 / H, wspace=0.75, hspace=0.6)
+    fig.subplots_adjust(left=2.2 / W, right=1 - 0.6 / W, top=1 - 1.05 / H, bottom=0.65 / H, wspace=0.75, hspace=0.6)
     for j, name in enumerate(names):
         r = results[name][info["k"]]
         for i in range(n):
@@ -125,11 +125,12 @@ def plot_pair(info, results, names, tok, path, q=None):
             if i == 0:
                 ax.annotate(name, (0.5, 1.32), xycoords="axes fraction", ha="center", fontsize=10, weight="bold")
             if j == 0:
-                ax.annotate(info["gold_str"][i], (-0.62, 0.5), xycoords="axes fraction", ha="right", va="center",
+                ax.annotate(info["gold_str"][i], (0, 0.5), xycoords="axes fraction", xytext=(-62, 0),
+                            textcoords="offset points", ha="right", va="center",
                             fontsize=9, weight="bold", color=GOLD)
     if q is not None:
         fig.legend(handles=[plt.Rectangle((0, 0), 1, 1, color=c) for c in (GOLD, OTHER, TARGET)],
-                   labels=["model p, gold token", "model p, other token", "target q*"], loc="upper right",
+                   labels=["model p, gold token", "model p, other token", "target q*"], loc="lower center",
                    ncol=3, fontsize=8, frameon=False)
     head = f"[{info['set']} #{info['index']}]  Q: {info['question']}\nA: {info['answer']}"
     fig.suptitle("\n".join(textwrap.fill(line, 170) for line in head.split("\n")), fontsize=9, x=0.01,
@@ -168,7 +169,8 @@ def plot_overview(pairs, results, names, path, title):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
-    ap.add_argument("--run", required=True, help="unlearning run dir with checkpoint-* per epoch")
+    ap.add_argument("--run", help="unlearning run dir with checkpoint-* per epoch")
+    ap.add_argument("--model", help="probe only this model (e.g. retain-only); the teacher gives q* only")
     ap.add_argument("--k", type=int, default=50, help="SDU query-mask K (percent)")
     ap.add_argument("--beta", type=float, default=10.0)
     ap.add_argument("--n", type=int, default=5)
@@ -178,8 +180,11 @@ def main():
     out = Path(args.out)
     (out / "result_images").mkdir(parents=True, exist_ok=True)
 
-    ckpts = sorted(Path(args.run).glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1]))
-    paths = {"epoch 0": args.teacher, **{f"epoch {e}": str(p) for e, p in enumerate(ckpts, 1)}}
+    if args.model:
+        paths = {"retain-only": args.model}
+    else:
+        ckpts = sorted(Path(args.run).glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1]))
+        paths = {"epoch 0": args.teacher, **{f"epoch {e}": str(p) for e, p in enumerate(ckpts, 1)}}
     load = lambda path: get_model(OmegaConf.create({"model_type": "dlm", "model_args": {  # noqa: E731
         "pretrained_model_name_or_path": path, "torch_dtype": "bfloat16"}}))
     model, tok = load(args.teacher)
@@ -203,7 +208,7 @@ def main():
 
     results = {}
     for name, path in paths.items():
-        if name != "epoch 0":
+        if path != args.teacher:
             del model
             torch.cuda.empty_cache()
             model, _ = load(path)
@@ -229,7 +234,8 @@ def main():
         plot_pair(p, results, names, tok, out / "result_images" / f"{p['k']:02d}_{p['set']}_{p['index']}.png", q)
     (out / "results.json").write_text(json.dumps({"paths": paths, "pairs": report}, indent=1, ensure_ascii=False),
                                       encoding="utf-8")
-    plot_overview(pairs, results, names, out / "overview.png", f"SDU β={args.beta:g} K={args.k} forget10")
+    if not args.model:
+        plot_overview(pairs, results, names, out / "overview.png", f"SDU β={args.beta:g} K={args.k} forget10")
 
 
 if __name__ == "__main__":

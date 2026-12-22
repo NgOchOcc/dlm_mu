@@ -13,3 +13,5 @@ method_args:
   # Full-query teacher preservation at copied-subject positions and the EOS pad
   # and terminator. The forget and preserve reductions are normalized separately.
   preserve_weight: 1.0
+  # KL(teacher || student) under the fact-ablated query at forget positions (0 = off).
+  cf_preserve_weight: 0.0

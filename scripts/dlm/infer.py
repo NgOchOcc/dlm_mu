@@ -74,9 +74,9 @@ def main():
     ap.add_argument("--system-prompt", default=None,
                     help="None by default, matching configs/model/*.yaml for DLMs")
     # Generation args: defaults from configs/generation/dlm_default.yaml.
-    ap.add_argument("--max-new-tokens", type=int, default=128)
+    ap.add_argument("--max-new-tokens", type=int, default=256)
     ap.add_argument("--steps", type=int, default=256)
-    ap.add_argument("--block-size", type=int, default=128)
+    ap.add_argument("--block-size", type=int, default=32)
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--remasking", default="low_confidence")
     ap.add_argument("--scheduler-name", default="LinearAlphaScheduler")

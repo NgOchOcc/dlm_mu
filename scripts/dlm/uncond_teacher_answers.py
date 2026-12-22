@@ -1,4 +1,4 @@
-"""Teacher (SFT) greedy answers to forget10 questions with the SDU top-K query words masked, no answer given.
+"""Teacher (SFT) greedy answers to forget10 questions with the SDU top-K query words masked, no answer given (K=0: full query).
 
 Masked query positions stay [MASK]; only the 128-token answer block is denoised (256 steps, low-confidence, as
 configs/generation/dlm_default.yaml). Writes saves/prob_analysis/retained_fact_forgetness/K_<K>/uncond_teacher_answers.json.
@@ -76,11 +76,14 @@ for i in range(len(ds)):
     items.append(dict(ids=item["input_ids"], attn=item["attention_mask"], block=block, plen=plen, row=row))
 
 for k in args.ks:
-    shim = Target(tok, f"saves/sdu_cache/llada_forget10_topk{k}.json", 10.0)
+    shim = Target(tok, f"saves/sdu_cache/llada_forget10_topk{k}.json", 10.0) if k else None
     recs, prompts = [], []
     for it in items:
-        shim._current_index = [int(it["row"]["index"])]
-        q = shim.query_entity_mask(it["ids"][None], it["block"][None], it["attn"][None])[0]
+        if k:
+            shim._current_index = [int(it["row"]["index"])]
+            q = shim.query_entity_mask(it["ids"][None], it["block"][None], it["attn"][None])[0]
+        else:
+            q = torch.zeros_like(it["block"])
         prompt = torch.where(q, mask_id, it["ids"])[: it["plen"]]
         prompts.append(prompt)
         qpos = q[: it["plen"]].nonzero()[:, 0]
@@ -94,7 +97,8 @@ for k in args.ks:
         for j, a in zip(idx, generate([prompts[j] for j in idx])):
             recs[j]["teacher_answer"] = a
         print(f"K={k} {s + len(idx)}/{len(order)}", flush=True)
-    path = Path(args.out) / f"K_{k}" / "uncond_teacher_answers.json"
+    path = Path(args.out) / (f"K_{k}" if k else "full_query") / "uncond_teacher_answers.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"teacher": args.teacher, "k": k, "items": recs}, indent=1, ensure_ascii=False),
                     encoding="utf-8")
     print("wrote", path, flush=True)
