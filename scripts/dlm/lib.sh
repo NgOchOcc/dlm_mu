@@ -109,7 +109,7 @@ dlm_config() {
             die "usage: <script> <dream|llada|llada1.5|llada2.0> [gpus] [...]"
             ;;
     esac
-    FINETUNE_EPOCHS="${SFT_EPOCHS:-150}"
+    FINETUNE_EPOCHS="${SFT_EPOCHS:-50}"
     if [[ "$MODEL_FAMILY" == dream ]]; then
         SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_${FINETUNE_EPOCHS}_epochs"
     else
@@ -221,6 +221,7 @@ method_setup() {
         *)                                EXP=unlearn/tofu/dlm ;;
     esac
     [[ -n "$EXP_OVERRIDE" ]] && EXP="$EXP_OVERRIDE"
+    return 0
 }
 
 tofu_task_name() {

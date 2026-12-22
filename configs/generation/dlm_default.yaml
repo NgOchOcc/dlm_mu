@@ -3,6 +3,6 @@
 # greedy (temperature=0), low-confidence remasking.
 max_new_tokens: 256
 steps: 256
-block_size: 16
+block_size: 32
 temperature: 0.0
 remasking: low_confidence

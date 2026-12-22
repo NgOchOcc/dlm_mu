@@ -8,8 +8,8 @@
 #
 # Examples:
 #   bash scripts/dlm/tofu/evaluate_checkpoint.sh \
-#       saves/finetune/tofu_LLaDA2.0-mini_retain100_150epochs \
-#       llada2.0 0,1,2,3 forget10,forget05,forget01
+#       saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs \
+#       llada 0,1,2,3,4,5,6,7 forget10,forget05,forget01
 #
 #   TASK_NAME=my_checkpoint OVERWRITE=1 \
 #       bash scripts/dlm/tofu/evaluate_checkpoint.sh \
@@ -45,7 +45,6 @@ checkpoint_label="${checkpoint_label// /_}"
 eval_plan_reset
 planned=""
 for forget in ${forget_splits//,/ }; do
-    # Validate and normalize aliases such as unlearn90.
     tofu_split "$forget"
     forget="$FORGET"
     if [[ " ${planned} " == *" ${forget} "* ]]; then

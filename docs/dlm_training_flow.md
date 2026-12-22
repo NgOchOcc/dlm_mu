@@ -17,10 +17,10 @@ EPOCHS=150 bash scripts/dlm/tofu/retain.sh <model> "$GPUS" <split>
 `retain100` dùng `50_epochs`).
 
 ```bash
-EPOCHS=150 bash scripts/dlm/tofu/retain.sh dream    "$GPUS" retain100
-EPOCHS=150 bash scripts/dlm/tofu/retain.sh llada    "$GPUS" retain99
+EPOCHS=50 bash scripts/dlm/tofu/retain.sh dream    "$GPUS" retain100
+EPOCHS=50 bash scripts/dlm/tofu/retain.sh llada    "$GPUS" retain100
 EPOCHS=150 bash scripts/dlm/tofu/retain.sh llada1.5 "$GPUS" retain95
-EPOCHS=150 bash scripts/dlm/tofu/retain.sh llada2.0 "$GPUS" retain100
+EPOCHS=50 bash scripts/dlm/tofu/retain.sh llada2.0 "$GPUS" retain100
 EPOCHS=150 bash scripts/dlm/tofu/retain.sh llada    "$GPUS" retain90
 ```
 
@@ -66,9 +66,7 @@ FORGET_ONLY=0 bash scripts/dlm/tofu/unlearn.sh \
 Selective Unlearning:
 
 ```bash
-MODEL=llada GPUS="$GPUS" SPLIT=forget10 \
-  BETA=1.0 PRESERVE_WEIGHT=1.0 \
-  bash scripts/dlm/tofu/run_diru.sh
+MODEL=llada GPUS="0,1,2,3" SPLIT=forget10 BETA=10.0 PRESERVE_WEIGHT=0.1 bash scripts/dlm/tofu/run_diru.sh
 ```
 
 SDU với mask cache đã precompute:
