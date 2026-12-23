@@ -68,7 +68,7 @@ bash scripts/dlm/muse/run_llada.sh 0,1,2,3
 |---|---|---|
 | `DATA_SPLITS` | `News Books` | Corpora to cover |
 | `BASELINES` | GA, WGA, NPO, SimNPO, BST | Baseline method list |
-| `PAIRS` | 9 (beta, pw) points | SDU configurations |
+| `PAIRS` | 9 (qf, pr) points | SDU configurations |
 | `SKIP_BASELINES=1` | off | Sweep only |
 | `SKIP_SWEEP=1` | off | Baselines only |
 
@@ -143,13 +143,14 @@ METHODS=DiffusionSDU \
 ```
 
 To sweep several configurations instead of one. `PAIRS` names the exact
-(beta, preserve_weight) points; `BETAS` x `PRESERVE_WEIGHTS` builds a full grid:
+(query_fact_weight, preservation_weight) points; `QUERY_FACT_WEIGHTS` x
+`PRESERVATION_WEIGHTS` builds a full grid:
 
 ```bash
-PAIRS="1:0.1 2:0.1 5:0.1 10:0.1 20:0.1 10:0.2 10:0.4 10:0.6 10:1.0" \
+PAIRS="0.1:0.1 0.1:0.5 0.1:1.0 0.1:2.0 0.1:5.0 0.2:1.0 0.4:1.0 0.6:1.0 1.0:1.0" \
   bash scripts/dlm/muse/selective_sweep.sh dream 0,1,2,3 "News Books"
 
-BETAS="2 5 10 20 50" PRESERVE_WEIGHTS="0.1" \
+QUERY_FACT_WEIGHTS="0.1" PRESERVATION_WEIGHTS="0.1 0.5 1.0 2.0 5.0" \
   bash scripts/dlm/muse/selective_sweep.sh "dream llada1.5" 0,1,2,3 News
 ```
 

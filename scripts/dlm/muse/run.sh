@@ -35,7 +35,7 @@
 #   KNOWMEM_SFT=0              skip the knowmem QA SFT phase (default: on)
 #   KNOWMEM_SFT_EPOCHS         epochs for that phase (default: 5)
 #   RUN_TAG                    suffix for checkpoint/eval names (sweeps)
-#   TRAIN_BS / GRAD_ACCUM / SDU_BETA / SDU_PRESERVE_WEIGHT
+#   TRAIN_BS / GRAD_ACCUM / SDU_BETA / SDU_QUERY_FACT_WEIGHT / SDU_PRESERVATION_WEIGHT
 #                              other hyperparameter overrides
 set -euo pipefail
 # Run from the repository root. The job runner starts the script there and asks
@@ -149,7 +149,7 @@ precompute_sdu_cache() {
             --dataset-name knowmem \
             --split forget_qa \
             --num-mc-trials "${SDU_MC_TRIALS:-32}" \
-            --k-percent-query "${SDU_K_PERCENT:-25}" \
+            --k-percent-query "${SDU_K_PERCENT:-50}" \
             --max-length 512 \
             --out "$cache"
 }
@@ -180,7 +180,8 @@ run_unlearn() {
         exp="unlearn/muse/dlm_sdu"
         extra+=("trainer.method_args.mask_cache_path=${cache}"
                 "trainer.method_args.beta=${SDU_BETA:-10.0}"
-                "trainer.method_args.preserve_weight=${SDU_PRESERVE_WEIGHT:-0.1}")
+                "trainer.method_args.query_fact_weight=${SDU_QUERY_FACT_WEIGHT:-0.1}"
+                "trainer.method_args.preservation_weight=${SDU_PRESERVATION_WEIGHT:-1.0}")
     fi
 
     echo "==================== UNLEARN ${task} (${epochs} ep) ====================" >&2

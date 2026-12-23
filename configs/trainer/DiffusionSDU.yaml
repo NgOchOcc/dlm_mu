@@ -7,11 +7,11 @@ method_args:
   # scripts/dlm/sdu_precompute.py (must cover this split with this base
   # checkpoint before training).
   mask_cache_path: ???
-  # Entity-dependent semantic suppression strength. beta=0 reduces the target
-  # at forget positions to pure entity-counterfactual teacher distillation.
-  beta: 1.0
-  # Full-query teacher preservation at copied-subject positions and the EOS pad
-  # and terminator. The forget and preserve reductions are normalized separately.
-  preserve_weight: 1.0
-  # KL(teacher || student) under the fact-ablated query at forget positions (0 = off).
-  cf_preserve_weight: 0.0
+  # Suppression strength: q propto p_cf * exp(-beta * score). beta=0 reduces the
+  # forget target to the fact-ablated teacher.
+  beta: 10.0
+  # query_fact_loss: full-query teacher KL at copied-subject positions and the
+  # EOS pad and terminator. The forget and query-fact reductions are normalized separately.
+  query_fact_weight: 0.1
+  # preservation_loss: teacher KL under the fact-ablated query at forget positions (0 = off).
+  preservation_weight: 1.0

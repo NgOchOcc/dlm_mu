@@ -39,23 +39,23 @@ case "$model" in
         ;;
 esac
 
-# beta held fixed at its DiffusionSDU baseline (see run_sdu_all.sh) while
-# preserve_weight is swept across 5 settings.
-IFS=' ' read -r -a preserves <<< "${PRESERVES:-0.01 0.05 0.1 0.5 1.0}"
-beta="${BETA:-10.0}"
+# preservation_weight held fixed at its DiffusionSDU baseline (see run_sdu_all.sh)
+# while query_fact_weight is swept across 5 settings.
+IFS=' ' read -r -a query_facts <<< "${QUERY_FACTS:-0.01 0.05 0.1 0.5 1.0}"
+preservation="${PRESERVATION_WEIGHT:-1.0}"
 gpus="${GPUS:-0,1,2,3}"
-topk="${TOPK:-25}"
+topk="${TOPK:-50}"
 
 fail=0
-for preserve in "${preserves[@]}"; do
-    echo "=== tuning preserve_weight=${preserve} (beta fixed at ${beta}) ==="
+for query_fact in "${query_facts[@]}"; do
+    echo "=== tuning query_fact_weight=${query_fact} (preservation_weight fixed at ${preservation}) ==="
     command=(
         env
         MODEL="$model"
         GPUS="$gpus"
         SPLIT="$split"
-        BETA="$beta"
-        PRESERVE_WEIGHT="$preserve"
+        QUERY_FACT_WEIGHT="$query_fact"
+        PRESERVATION_WEIGHT="$preservation"
         TOPK="$topk"
         bash scripts/dlm/tofu/run_sdu.sh
     )
@@ -64,7 +64,7 @@ for preserve in "${preserves[@]}"; do
         printf '%q ' "${command[@]}"
         printf '\n'
     elif ! "${command[@]}"; then
-        echo "[failed] preserve_weight=${preserve}" >&2
+        echo "[failed] query_fact_weight=${query_fact}" >&2
         fail=1
     fi
 done

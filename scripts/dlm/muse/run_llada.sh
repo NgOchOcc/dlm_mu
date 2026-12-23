@@ -42,9 +42,9 @@ if [[ ! -d "$DLM_DATASET_DIR" ]]; then
     echo "note: ${DLM_DATASET_DIR} not found -- datasets will come from the Hub." >&2
     echo "      Run: python3 scripts/dlm/muse/download_data.py" >&2
 fi
-# A beta sweep at pw=0.1 plus a preserve sweep at beta=10 -- not a full grid,
-# hence PAIRS rather than BETAS x PRESERVE_WEIGHTS.
-PAIRS="${PAIRS:-1:0.1 2:0.1 5:0.1 10:0.1 20:0.1 10:0.2 10:0.4 10:0.6 10:1.0}"
+# A preservation sweep at qf=0.1 plus a query-fact sweep at pr=1.0 -- not a full
+# grid, hence PAIRS rather than QUERY_FACT_WEIGHTS x PRESERVATION_WEIGHTS.
+PAIRS="${PAIRS:-0.1:0.1 0.1:0.5 0.1:1.0 0.1:2.0 0.1:5.0 0.2:1.0 0.4:1.0 0.6:1.0 1.0:1.0}"
 
 echo "=== MUSE: ${MODEL} ==="
 echo "  gpus      : ${GPUS_ARG}"

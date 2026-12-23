@@ -38,9 +38,9 @@ PASSES = 32
 
 
 class Shim(DiffusionSDU):
-    def __init__(self, tok, model, beta, preserve_weight):
-        self.processing_class, self.ref_model = tok, model
-        self.beta, self.preserve_weight = beta, preserve_weight
+    def __init__(self, tok, model, beta, query_fact_weight, preservation_weight):
+        self.processing_class, self.ref_model, self.beta = tok, model, beta
+        self.query_fact_weight, self.preservation_weight = query_fact_weight, preservation_weight
         self.mask_id, self.pad_id, self.vocab_size = tok.mask_token_id, tok.pad_token_id, len(tok)
         self.eos_pad_to, self.right_shift_logits = 128, False
         self.scheduler, self.time_epsilon = make_alpha_scheduler("LinearAlphaScheduler"), 1e-3
@@ -175,8 +175,8 @@ def summarize(out, states, names):
     act.columns = ["t"] + [f"rms |J d_actual| {s}" for s in SETS]
     meta = json.loads((out / "args.json").read_text())
     text = "\n".join([
-        f"# Structural coverage along SDU update directions\n\nrun: {meta['run']}\nK={meta['k']} beta={meta['beta']} "
-        f"preserve={meta['preserve_weight']} directions: actual + {len(names) - 1} minibatch "
+        f"# Structural coverage along SDU update directions\n\nrun: {meta['run']}\nK={meta['k']} beta={meta['beta']} query_fact={meta['query_fact_weight']} "
+        f"preservation={meta['preservation_weight']} directions: actual + {len(names) - 1} minibatch "
         f"gradients (B={meta['batch']})\n",
         "## Coverage and sensitivity constants (C = retain / forget)", table(pd.DataFrame(summary)), "",
         "## |J(c) d_actual| by timestep", table(act), ""])
@@ -190,7 +190,8 @@ def main():
     ap.add_argument("--run", required=True, help="SDU unlearned model dir (theta_N)")
     ap.add_argument("--k", type=int, required=True, help="MC top-K%% of the run; caches saves/sdu_cache/llada_<set>_topk<K>.json")
     ap.add_argument("--beta", type=float, required=True)
-    ap.add_argument("--preserve-weight", type=float, required=True)
+    ap.add_argument("--query-fact-weight", type=float, required=True)
+    ap.add_argument("--preservation-weight", type=float, required=True)
     ap.add_argument("--directions", type=int, default=32, help="minibatch gradient directions")
     ap.add_argument("--batch", type=int, default=64, help="forget minibatch size (training global batch)")
     ap.add_argument("--micro", type=int, default=2)
@@ -209,7 +210,7 @@ def main():
     model, tok = get_model(OmegaConf.create({"model_type": "dlm", "model_args": {
         "pretrained_model_name_or_path": args.teacher, "torch_dtype": "float32"}}))
     model.cuda().eval()
-    shim = Shim(tok, model, args.beta, args.preserve_weight)
+    shim = Shim(tok, model, args.beta, args.query_fact_weight, args.preservation_weight)
     collate = DataCollatorForSupervisedDataset(tok, padding_side="right", index="index")
     tmpl = {"apply_chat_template": True, "system_prompt": None}
     data = {k: QADataset({"path": "locuslab/TOFU", "name": v, "split": "train"}, tmpl, tok, max_length=512)

@@ -2,7 +2,7 @@
 
 ``DiffusionSDU`` behaves exactly like ``DiffusionSelectiveUnlearning`` — same
 query/answer masking roles, same counterfactual-teacher construction, same
-selective-KL/preserve loss split — but on the query side it replaces the
+forget/query-fact/preservation losses — but on the query side it replaces the
 hand-written ``is_entity_surface`` heuristic with a fixed selection computed
 offline (``scripts/dlm/sdu_precompute.py``) via Monte Carlo occlusion
 importance (``trainer.dlm.unlearn.query_importance``). The answer side is

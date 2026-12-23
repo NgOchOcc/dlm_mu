@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
-# Grid-search the SDU loss balance -- SDU_BETA (entity
-# suppression strength) and SDU_PRESERVE_WEIGHT (preserve-term strength) -- on
-# MUSE, for each model in turn.
+# Grid-search the SDU loss balance -- SDU_QUERY_FACT_WEIGHT (query-fact loss)
+# and SDU_PRESERVATION_WEIGHT (preservation loss) -- on MUSE, for each model in turn.
 #
 # Models run one after another (dream first, then llada1.5), and within a model
 # the grid points run sequentially, each using every given GPU. Every grid point
 # is its own run.sh invocation tagged via RUN_TAG, so checkpoints and eval
 # results never collide:
-#   saves/eval/muse_{MODEL}_{split}_{Method}_b{beta}_pw{pw}/MUSE_SUMMARY.json
+#   saves/eval/muse_{MODEL}_{split}_{Method}_b{SDU_BETA}_qf{qf}_pr{pr}/MUSE_SUMMARY.json
 #
 # Usage: selective_sweep.sh [models] [gpus] [splits]
 #
 #   scripts/dlm/muse/selective_sweep.sh
 #   scripts/dlm/muse/selective_sweep.sh dream 0,1,2,3
 #   scripts/dlm/muse/selective_sweep.sh "dream llada1.5" 0,1,2,3 News
-#   BETAS="2 5 10 20 50" scripts/dlm/muse/selective_sweep.sh dream 0,1,2,3
-#   PAIRS="1:0.1 2:0.1 10:0.2" scripts/dlm/muse/selective_sweep.sh dream 0,1,2,3
+#   PRESERVATION_WEIGHTS="0.1 0.5 1 2 5" scripts/dlm/muse/selective_sweep.sh dream 0,1,2,3
+#   PAIRS="0.1:0.5 0.1:1 0.2:1" scripts/dlm/muse/selective_sweep.sh dream 0,1,2,3
 set -euo pipefail
 # Run from the repository root; see scripts/dlm/muse/run.sh for why this checks
 # instead of cd-ing.
@@ -33,27 +32,27 @@ DATA_SPLITS="${3:-${DATA_SPLITS:-News Books}}"
 
 METHOD=DiffusionSDU
 
-BETAS="${BETAS:-2 5 10 20 50}"
-PRESERVE_WEIGHTS="${PRESERVE_WEIGHTS:-0.1}"
+QUERY_FACT_WEIGHTS="${QUERY_FACT_WEIGHTS:-0.1}"
+PRESERVATION_WEIGHTS="${PRESERVATION_WEIGHTS:-0.1 0.5 1.0 2.0 5.0}"
 
 [[ -n "$DEVICES" ]] || die "no GPUs: pass them as the second argument, e.g. \
     scripts/dlm/muse/selective_sweep.sh dream 0,1,2,3"
 
-# PAIRS names the exact (beta, preserve_weight) points to run, as a
-# space-separated list of "beta:pw". Use it when the wanted points are not a
-# full BETAS x PRESERVE_WEIGHTS grid -- e.g. a beta sweep at one preserve
-# weight plus a preserve sweep at one beta, which as a grid would be mostly
-# configurations nobody asked for.
+# PAIRS names the exact (query_fact_weight, preservation_weight) points to run,
+# as a space-separated list of "qf:pr". Use it when the wanted points are not a
+# full QUERY_FACT_WEIGHTS x PRESERVATION_WEIGHTS grid -- e.g. a preservation
+# sweep at one query-fact weight plus a query-fact sweep at one preservation
+# weight, which as a grid would be mostly configurations nobody asked for.
 CONFIGS=()
 if [[ -n "${PAIRS:-}" ]]; then
     for pair in $PAIRS; do
-        [[ "$pair" == *:* ]] || die "PAIRS entries must look like beta:pw, got '$pair'"
+        [[ "$pair" == *:* ]] || die "PAIRS entries must look like qf:pr, got '$pair'"
         CONFIGS+=("$pair")
     done
 else
-    for beta in $BETAS; do
-        for pw in $PRESERVE_WEIGHTS; do
-            CONFIGS+=("${beta}:${pw}")
+    for qf in $QUERY_FACT_WEIGHTS; do
+        for pr in $PRESERVATION_WEIGHTS; do
+            CONFIGS+=("${qf}:${pr}")
         done
     done
 fi
@@ -69,8 +68,8 @@ echo "  gpus     : ${DEVICES}"
 if [[ -n "${PAIRS:-}" ]]; then
     echo "  pairs    : ${PAIRS}"
 else
-    echo "  betas    : ${BETAS}"
-    echo "  pweights : ${PRESERVE_WEIGHTS}"
+    echo "  qweights : ${QUERY_FACT_WEIGHTS}"
+    echo "  pweights : ${PRESERVATION_WEIGHTS}"
 fi
 echo "  runs     : $(( ${#CONFIGS[@]} * $(wc -w <<< "$MODELS") ))"
 echo "  logs     : ${LOG_DIR}/"
@@ -81,13 +80,13 @@ for model in $MODELS; do
     echo "######## ${model} ########"
     index=0
     for cfg in "${CONFIGS[@]}"; do
-        beta="${cfg%%:*}"
-        pw="${cfg##*:}"
-        tag="b${beta}_pw${pw}"
+        qf="${cfg%%:*}"
+        pr="${cfg##*:}"
+        tag="b${SDU_BETA:-10.0}_qf${qf}_pr${pr}"
         index=$((index + 1))
         log="${LOG_DIR}/${model}_${tag}.log"
-        echo "--- [${index}/${#CONFIGS[@]}] beta=${beta} preserve_weight=${pw}  (${log})"
-        if METHODS="$METHOD" SDU_BETA="$beta" SDU_PRESERVE_WEIGHT="$pw" RUN_TAG="$tag" \
+        echo "--- [${index}/${#CONFIGS[@]}] query_fact_weight=${qf} preservation_weight=${pr}  (${log})"
+        if METHODS="$METHOD" SDU_QUERY_FACT_WEIGHT="$qf" SDU_PRESERVATION_WEIGHT="$pr" RUN_TAG="$tag" \
             bash scripts/dlm/muse/run.sh "$model" "$DEVICES" "$DATA_SPLITS" > "$log" 2>&1
         then
             echo "    done"

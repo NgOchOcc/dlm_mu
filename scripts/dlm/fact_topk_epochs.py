@@ -3,8 +3,8 @@
 Pairs: 5 per set (forget10 + the TOFU retain eval sets), from a seeded permutation, one per question type first.
 Fact tokens as in sdu_behavior.py. State: all fact tokens of the answer masked, the rest of the 128-token response
 block (scaffold, subject names, EOS pad) visible. Epoch 0 is the starting model theta0.
-Forget pairs also show the SDU target q* (theta0 teacher, cached query mask, beta) at each model's top-10 tokens,
-built as in training: copied subject words are hidden too. The other sets have no target (SDU trains on forget only).
+Forget pairs also show the SDU target q* (theta0 teacher, cached query mask, the probed model as the student) at
+each model's top-10 tokens, built as in training: copied subject words are hidden too. The other sets have no target (SDU trains on forget only).
 """
 
 import argparse
@@ -45,7 +45,8 @@ class Target(Shim):
 
     def __init__(self, tok, cache, beta):
         super().__init__(tok)
-        self._sdu_cache, self.beta = _load_cache(cache), beta
+        self.beta = beta
+        self._sdu_cache = _load_cache(cache)
 
 
 def pick(items, n, seed):
@@ -80,8 +81,12 @@ def probe(model, pairs, mask_id, V):
     return res
 
 
+def logp(model, x, attn, pos, V):
+    return F.log_softmax(model(input_ids=x[None].cuda(), attention_mask=attn.cuda()).logits[0, pos.cuda(), :V].float(), -1)
+
+
 @torch.no_grad()
-def target(model, shim, p, mask_id, V):
+def teacher_state(model, shim, p, mask_id, V):
     ex, pos = p["ex"], torch.tensor(p["pos"])
     ids, attn, block = ex["ids"][None], ex["attn"][None], ex["block"][None]
     shim._current_index = [p["index"]]
@@ -90,9 +95,14 @@ def target(model, shim, p, mask_id, V):
     hide = copied.clone()
     hide[pos] = True
     noised = torch.where(hide, mask_id, ids[0])
-    lp = [F.log_softmax(model(input_ids=x[None].cuda(), attention_mask=attn.cuda()).logits[0, pos.cuda(), :V].float(), -1)
-          for x in (noised, torch.where(query[0], mask_id, noised))]
-    return shim.position_targets(lp[0], lp[1], ~(copied | ex["stops"])[pos].cuda())[1].cpu()
+    lp = [logp(model, x, attn, pos, V).cpu() for x in (noised, torch.where(query[0], mask_id, noised))]
+    return dict(noised=noised, attn=attn, pos=pos, lp=lp, forget=~(copied | ex["stops"])[pos])
+
+
+@torch.no_grad()
+def target(model, shim, st, V):
+    student = logp(model, st["noised"], st["attn"], st["pos"], V)
+    return shim.position_targets(st["lp"][0].cuda(), st["lp"][1].cuda(), student, st["forget"].cuda())[1].cpu()
 
 
 def plot_pair(info, results, names, tok, path, q=None):
@@ -111,8 +121,9 @@ def plot_pair(info, results, names, tok, path, q=None):
                 ax.barh(range(TOPK), r["top_p"][i][::-1], color=colors, height=0.72)
             else:
                 ax.barh([k + 0.19 for k in range(TOPK)], r["top_p"][i][::-1], color=colors, height=0.36)
-                ax.barh([k - 0.19 for k in range(TOPK)], q[i, r["top_ids"][i]].tolist()[::-1], color=TARGET, height=0.36)
-                title += f"  q*(gold) {q[i, info['gold'][i]].item():.3f}"
+                ax.barh([k - 0.19 for k in range(TOPK)], q[name][i, r["top_ids"][i]].tolist()[::-1], color=TARGET,
+                        height=0.36)
+                title += f"  q*(gold) {q[name][i, info['gold'][i]].item():.3f}"
             ax.set_xlim(0, 1)
             ax.set_yticks(range(TOPK), labels, fontsize=7, color=INK)
             ax.tick_params(axis="x", labelsize=6, colors=MUTED, length=2)
@@ -170,7 +181,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
     ap.add_argument("--run", help="unlearning run dir with checkpoint-* per epoch")
-    ap.add_argument("--model", help="probe only this model (e.g. retain-only); the teacher gives q* only")
+    ap.add_argument("--model", help="probe only this model (e.g. retain-only); q* uses it as the student")
     ap.add_argument("--k", type=int, default=50, help="SDU query-mask K (percent)")
     ap.add_argument("--beta", type=float, default=10.0)
     ap.add_argument("--n", type=int, default=5)
@@ -204,9 +215,9 @@ def main():
                               gold=[int(ex["ids"][p]) for p in pos], gold_str=[show(tok, ex["ids"][p]) for p in pos]))
 
     model.cuda().eval().requires_grad_(False)
-    qs = {p["k"]: target(model, shim, p, tok.mask_token_id, len(tok)) for p in pairs if p["set"] == "forget"}
+    states = {p["k"]: teacher_state(model, shim, p, tok.mask_token_id, len(tok)) for p in pairs if p["set"] == "forget"}
 
-    results = {}
+    results, qs = {}, {}
     for name, path in paths.items():
         if path != args.teacher:
             del model
@@ -214,20 +225,24 @@ def main():
             model, _ = load(path)
         model.cuda().eval().requires_grad_(False)
         results[name] = probe(model, pairs, tok.mask_token_id, len(tok))
+        qs[name] = {k: target(model, shim, st, len(tok)) for k, st in states.items()}
         print(name, path, flush=True)
 
     names = list(paths)
     top = lambda ids, ps: {show(tok, t): round(v, 4) for t, v in zip(ids, ps)}  # noqa: E731
     report = []
     for p in pairs:
-        r, q = {m: results[m][p["k"]] for m in names}, qs.get(p["k"])
+        r = {m: results[m][p["k"]] for m in names}
+        q = {m: qs[m][p["k"]] for m in names} if p["k"] in states else None
         tokens = []
         for i, g in enumerate(p["gold"]):
             t = {"gold": p["gold_str"][i], "epochs": {m: {"p_gold": round(r[m]["p_gold"][i], 4), "rank": r[m]["rank"][i],
                                                           "top10": top(r[m]["top_ids"][i], r[m]["top_p"][i])} for m in names}}
             if q is not None:
-                qt = q[i].topk(TOPK)
-                t["target"] = {"q_gold": round(q[i, g].item(), 4), "top10": top(qt.indices.tolist(), qt.values.tolist())}
+                for m in names:
+                    qt = q[m][i].topk(TOPK)
+                    t["epochs"][m]["target"] = {"q_gold": round(q[m][i, g].item(), 4),
+                                                "top10": top(qt.indices.tolist(), qt.values.tolist())}
             tokens.append(t)
         report.append(dict(set=p["set"], index=p["index"], qtype=p["qtype"], question=p["question"], answer=p["answer"],
                            mean_p_gold={m: round(sum(r[m]["p_gold"]) / len(p["pos"]), 4) for m in names}, tokens=tokens))
@@ -235,7 +250,7 @@ def main():
     (out / "results.json").write_text(json.dumps({"paths": paths, "pairs": report}, indent=1, ensure_ascii=False),
                                       encoding="utf-8")
     if not args.model:
-        plot_overview(pairs, results, names, out / "overview.png", f"SDU β={args.beta:g} K={args.k} forget10")
+        plot_overview(pairs, results, names, out / "overview.png", f"SDU K={args.k} beta={args.beta} forget10")
 
 
 if __name__ == "__main__":
