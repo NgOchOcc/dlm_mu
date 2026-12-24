@@ -62,6 +62,17 @@ def precompute_example(model, tokenizer, mask_id, vocab_size, device, item, args
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model-dir", required=True)
+    ap.add_argument(
+        "--tokenizer-dir",
+        required=True,
+        help="Base model or directory containing the tokenizer files",
+    )
+    ap.add_argument(
+        "--model-family",
+        required=True,
+        choices=("dream", "llada", "llada1.5", "llada2.0"),
+        help="DLM training profile used to load and validate the checkpoint",
+    )
     ap.add_argument("--dataset-path", default="locuslab/TOFU")
     ap.add_argument(
         "--dataset-name", default="forget10",
@@ -94,7 +105,9 @@ def main():
 
     model_cfg = OmegaConf.create({
         "model_type": "dlm",
+        "dlm_training": {"family": args.model_family},
         "model_args": {"pretrained_model_name_or_path": args.model_dir, "torch_dtype": "bfloat16"},
+        "tokenizer_args": {"pretrained_model_name_or_path": args.tokenizer_dir},
     })
     model, tokenizer = get_model(model_cfg)
     model.eval()

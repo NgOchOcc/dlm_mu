@@ -80,6 +80,7 @@ dlm_config() {
         dream)
             MODEL="Dream-v0-Instruct-7B"
             MODEL_FAMILY=dream
+            MODEL_TOKENIZER="Dream-org/Dream-v0-Instruct-7B"
             RIGHT_SHIFT=True
             LOSS_WEIGHT='cart[geo_p:0.3]'
             GRAD_CKPT=true
@@ -87,6 +88,7 @@ dlm_config() {
         llada)
             MODEL="LLaDA-8B-Instruct"
             MODEL_FAMILY=llada
+            MODEL_TOKENIZER="GSAI-ML/LLaDA-8B-Instruct"
             RIGHT_SHIFT=False
             LOSS_WEIGHT=scheduler
             GRAD_CKPT=false
@@ -94,6 +96,7 @@ dlm_config() {
         llada1.5)
             MODEL="LLaDA-1.5"
             MODEL_FAMILY=llada1.5
+            MODEL_TOKENIZER="GSAI-ML/LLaDA-1.5"
             RIGHT_SHIFT=False
             LOSS_WEIGHT=scheduler
             GRAD_CKPT=false
@@ -101,6 +104,7 @@ dlm_config() {
         llada2|llada2.0)
             MODEL="LLaDA2.0-mini"
             MODEL_FAMILY=llada2.0
+            MODEL_TOKENIZER="inclusionAI/LLaDA2.0-mini"
             RIGHT_SHIFT=False
             LOSS_WEIGHT=scheduler
             GRAD_CKPT=true

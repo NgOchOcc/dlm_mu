@@ -145,6 +145,8 @@ precompute_sdu_cache() {
     CUDA_VISIBLE_DEVICES="${GPUS%%,*}" \
         python scripts/dlm/sdu_precompute.py \
             --model-dir "$sft_start" \
+            --tokenizer-dir "$MODEL_TOKENIZER" \
+            --model-family "$MODEL_FAMILY" \
             --dataset-path "muse-bench/MUSE-${data_split}" \
             --dataset-name knowmem \
             --split forget_qa \

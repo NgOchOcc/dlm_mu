@@ -90,6 +90,8 @@ sdu_cache_for() {
     echo "--- precomputing SDU mask cache: $cache" >&2
     CUDA_VISIBLE_DEVICES=$(eval_gpu) python scripts/dlm/sdu_precompute.py \
         --model-dir "$BASE_CKPT" \
+        --tokenizer-dir "$MODEL_TOKENIZER" \
+        --model-family "$MODEL_FAMILY" \
         --dataset-path jinzhuoran/RWKU \
         --dataset-name train_pair_llama3 \
         --split train \

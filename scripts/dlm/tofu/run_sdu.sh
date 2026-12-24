@@ -18,6 +18,8 @@ MASK_CACHE="saves/sdu_cache/${MODEL}_${SPLIT}_topk${TOPK}.json"
     dlm_config "$MODEL" "$GPUS"
     mkdir -p saves/sdu_cache
     CUDA_VISIBLE_DEVICES="${GPUS%%,*}" python scripts/dlm/sdu_precompute.py --model-dir "$SFT_CKPT" \
+        --tokenizer-dir "$MODEL_TOKENIZER" \
+        --model-family "$MODEL_FAMILY" \
         --dataset-name "$SPLIT" --num-mc-trials 32 --k-percent-query "$TOPK" --max-length 256 --out "$MASK_CACHE"
 )
 
