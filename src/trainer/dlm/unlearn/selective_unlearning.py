@@ -7,20 +7,11 @@ counterfactual)::
     score(v) = max(0, log p_cond(v) - log p_cf(v))
     q*(v) propto p_cf(v) * exp(-beta * score(v))
 
-<<<<<<< HEAD
-The student sees the original query.  At every answer position except subject
-words copied from the query (and the EOS pad and terminator) it minimizes
-``KL(q* || p_theta)``; at those positions it instead distils the full-query
-teacher.  Copied subject tokens stay hidden in the shared answer state, so they
-cannot leak identity to the counterfactual teacher, but they are preserved by
-their conditional target.
-=======
 Losses: forget = KL(q* || p_theta) at every answer position except subject words
 copied from the query (and the EOS pad and terminator); query_fact = KL(p_cond ||
 p_theta) at those excluded positions; preservation = KL(p_cf || p_theta(.|cf)) at
 the forget positions.  Copied subject tokens stay hidden in the shared answer
 state, so they cannot leak identity to the counterfactual teacher.
->>>>>>> 9bf201ca6cc970b93bd330006cc00a98ea4f249e
 """
 
 import re
@@ -159,29 +150,11 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         "wars",
     }
 
-<<<<<<< HEAD
-    def __init__(self, beta=1.0, preserve_weight=1.0, cf_preserve_weight=0.0, *args, **kwargs):
-        beta = float(beta)
-        preserve_weight = float(preserve_weight)
-        if not math.isfinite(beta) or beta < 0.0:
-            raise ValueError(f"beta must be finite and satisfy beta >= 0, got {beta}")
-        if not math.isfinite(preserve_weight) or preserve_weight < 0.0:
-            raise ValueError(
-                "preserve_weight must be finite and satisfy preserve_weight >= 0, "
-                f"got {preserve_weight}"
-            )
-
-        super().__init__(*args, **kwargs)
-        self.beta = beta
-        self.preserve_weight = preserve_weight
-        self.cf_preserve_weight = float(cf_preserve_weight)
-=======
     def __init__(self, beta=10.0, query_fact_weight=1.0, preservation_weight=0.2, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.beta = float(beta)
         self.query_fact_weight = float(query_fact_weight)
         self.preservation_weight = float(preservation_weight)
->>>>>>> 9bf201ca6cc970b93bd330006cc00a98ea4f249e
         self.mask_id = self.processing_class.mask_token_id
         self.pad_id = self.processing_class.pad_token_id
         self.vocab_size = len(self.processing_class)
@@ -345,25 +318,6 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
             forget_positions = state["answer_forget_mask"][masked]
             log_q, q         = self.position_targets(log_p_cond, log_p_cf, forget_positions)
 
-<<<<<<< HEAD
-        log_p_student = self._log_probs(state["logits"][masked])
-        masked_kl     = (q * (log_q - log_p_student)).sum(-1)
-        per_token     = state["logits"][..., 0].float() * 0.0
-        per_token     = per_token.masked_scatter(masked, masked_kl)
-        forget_mask   = masked & state["answer_forget_mask"]
-        preserve_mask = masked & ~state["answer_forget_mask"]
-        forget_loss   = self._reduce(per_token, forget_mask, torch.ones_like(per_token))
-        preserve_loss = self._reduce(per_token, preserve_mask, torch.ones_like(per_token))
-        loss          = forget_loss + self.preserve_weight * preserve_loss
-        if self.cf_preserve_weight:
-            # KL(p_theta0(.|M(x;K),y_t) || p_theta(.|M(x;K),y_t)) at forget positions
-            cf_outputs    = self._postprocess_outputs(model(input_ids=counterfactual, attention_mask=attention_mask))
-            log_p_cf_stud = self._log_probs(cf_outputs.logits[masked])
-            cf_kl         = (log_p_cf.exp() * (log_p_cf - log_p_cf_stud)).sum(-1)
-            cf_per_token  = torch.zeros_like(per_token).masked_scatter(masked, cf_kl)
-            loss          = loss + self.cf_preserve_weight * self._reduce(cf_per_token, forget_mask, torch.ones_like(per_token))
-        return (loss, state["outputs"]) if return_outputs else loss
-=======
         masked_kl       = (q * (log_q - log_p_student)).sum(-1)
         per_token       = state["logits"][..., 0].float() * 0.0
         per_token       = per_token.masked_scatter(masked, masked_kl)
@@ -381,4 +335,3 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
             preservation_loss = self._reduce(cf_per_token, forget_mask, torch.ones_like(per_token))
             loss              = loss + self.preservation_weight * preservation_loss
         return (loss, state["outputs"]) if return_outputs else loss
->>>>>>> 9bf201ca6cc970b93bd330006cc00a98ea4f249e
