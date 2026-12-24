@@ -12,16 +12,16 @@ from trainer.utils import seed_everything
 
 warnings.filterwarnings("ignore")
 logger = logging.getLogger(__name__)
-_AUTO_RESUME = {"auto", "last", "latest", "true"}
-_NO_RESUME = {"", "none", "null", "false"}
+AUTO_RESUME = {"auto", "last", "latest", "true"}
+NO_RESUME = {"", "none", "null", "false"}
 
 
 def resolve_resume_checkpoint(resume, output_dir):
     if resume is None or resume is False:
         return None
-    if isinstance(resume, str) and resume.strip().lower() in _NO_RESUME:
+    if isinstance(resume, str) and resume.strip().lower() in NO_RESUME:
         return None
-    if resume is True or (isinstance(resume, str) and resume.strip().lower() in _AUTO_RESUME):
+    if resume is True or (isinstance(resume, str) and resume.strip().lower() in AUTO_RESUME):
         last = get_last_checkpoint(output_dir) if os.path.isdir(output_dir) else None
         logger.info("Resuming training from latest checkpoint: %s", last)
         return last
@@ -43,9 +43,7 @@ def main(cfg: DictConfig):
 
     # Load Dataset
     data_cfg = cfg.data
-    data = get_data(
-        data_cfg, mode=mode, tokenizer=tokenizer, template_args=template_args
-    )
+    data = get_data(data_cfg, mode=mode, tokenizer=tokenizer, template_args=template_args)
 
     # Load collator
     collator_cfg = cfg.collator

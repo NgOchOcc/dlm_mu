@@ -22,7 +22,7 @@ import torch.nn.functional as F
 from trainer.dlm.unlearn.base import DiffusionUnlearnTrainer
 
 
-_SPECIAL_RE = re.compile(r"<\|?[^<>]*\|?>")
+SPECIAL_RE = re.compile(r"<\|?[^<>]*\|?>")
 
 
 def group_word_indices(surfaces):
@@ -40,7 +40,7 @@ def group_word_indices(surfaces):
 
 
 def content_fragments(surface, min_length=2):
-    surface = _SPECIAL_RE.sub(" ", surface).lower()
+    surface = SPECIAL_RE.sub(" ", surface).lower()
     return [
         fragment
         for fragment in re.findall(r"[a-z0-9]+", surface)
@@ -50,7 +50,7 @@ def content_fragments(surface, min_length=2):
 
 def is_entity_surface(surface, keep_words):
     """Whether a decoded word surface looks like a proper name or identifier."""
-    surface = _SPECIAL_RE.sub(" ", surface).strip()
+    surface = SPECIAL_RE.sub(" ", surface).strip()
     fragments = content_fragments(surface)
     if not fragments:
         return False
@@ -65,20 +65,15 @@ def is_entity_surface(surface, keep_words):
 
 
 def content_group_indices(surfaces, group):
-    """Exclude standalone punctuation/control pieces from a matched word group."""
     return [
         index
         for index in group
-        if re.search(r"[A-Za-z0-9]", _SPECIAL_RE.sub(" ", surfaces[index]))
+        if re.search(r"[A-Za-z0-9]", SPECIAL_RE.sub(" ", surfaces[index]))
     ]
 
 
 class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
-    """Selective unlearning with preservation of query-provided subjects."""
-
-    # Words which may be capitalized without identifying the forget entity.
-    # This mirrors the entity-token heuristic used by the ADU branch.
-    _QUERY_KEEP = {
+    QUERY_KEEP = {
         "what",
         "who",
         "which",
@@ -222,7 +217,7 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
             ]
             for group in group_word_indices(surfaces):
                 word = "".join(surfaces[index] for index in group).strip()
-                if is_entity_surface(word, self._QUERY_KEEP):
+                if is_entity_surface(word, self.QUERY_KEEP):
                     for index in content_group_indices(surfaces, group):
                         entity_mask[batch_index, query_indices[index]] = True
         return entity_mask & prompt_mask

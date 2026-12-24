@@ -8,10 +8,6 @@ from evals import get_evaluators
 
 @hydra.main(version_base=None, config_path="../configs", config_name="eval.yaml")
 def main(cfg: DictConfig):
-    """Entry point of the code to evaluate models
-    Args:
-        cfg (DictConfig): Config to train
-    """
     seed_everything(cfg.seed)
     model_cfg = cfg.model
     template_args = model_cfg.template_args

@@ -4,16 +4,10 @@ from dlm_profiles import get_dlm_training_profile
 
 
 def get_dlm_model(model_cfg: DictConfig):
-    try:
-        from dllm.utils import get_model as dllm_get_model
-        from dllm.utils import get_tokenizer as dllm_get_tokenizer
-        from dllm.utils.configs import ModelArguments as DLMModelArguments
-    except ImportError as e:
-        raise ImportError(
-            "The `dllm` package is required. Install with: pip install -e dllm"
-        ) from e
+    from dllm.utils import get_model as dllm_get_model
+    from dllm.utils import get_tokenizer as dllm_get_tokenizer
+    from dllm.utils.configs import ModelArguments as DLMModelArguments
 
-    # Register each supported architecture with transformers Auto* before loading.
     for pipeline in ("llada", "llada2", "dream"):
         try:
             __import__(f"dllm.pipelines.{pipeline}.models")

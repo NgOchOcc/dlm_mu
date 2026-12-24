@@ -1,5 +1,4 @@
 import re
-
 import torch
 import torch.nn.functional as F
 
@@ -10,8 +9,8 @@ from trainer.dlm.unlearn.selective_unlearning import (
     is_entity_surface,
 )
 
-_ROLE_NAMES = {"user", "assistant", "system"}
-_MAX_ROLE_LEN = max(len(name) for name in _ROLE_NAMES)
+ROLE_NAMES = {"user", "assistant", "system"}
+MAX_ROLE_LEN = max(len(name) for name in ROLE_NAMES)
 
 
 def _strip_role_runs(content, surfaces):
@@ -22,16 +21,16 @@ def _strip_role_runs(content, surfaces):
     start = 0
     for length in range(1, n + 1):
         t = text_of(content[:length])
-        if t in _ROLE_NAMES:
+        if t in ROLE_NAMES:
             start = length
-        if len(t) > _MAX_ROLE_LEN:
+        if len(t) > MAX_ROLE_LEN:
             break
     trail = 0
     for length in range(1, n + 1):
         t = text_of(content[n - length : n])
-        if t in _ROLE_NAMES:
+        if t in ROLE_NAMES:
             trail = length
-        if len(t) > _MAX_ROLE_LEN:
+        if len(t) > MAX_ROLE_LEN:
             break
     if start + trail >= n:
         return []
