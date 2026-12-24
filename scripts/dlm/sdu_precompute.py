@@ -150,9 +150,12 @@ def main():
     cache = {
         "meta": {
             "model_dir": args.model_dir,
+            "tokenizer_dir": args.tokenizer_dir,
             "dataset_path": args.dataset_path,
             "dataset_name": args.dataset_name,
             "split": args.split,
+            "question_key": args.question_key,
+            "answer_key": args.answer_key,
             "filter_column": args.filter_column,
             "filter_value": args.filter_value,
             "answer_index": args.answer_index,
