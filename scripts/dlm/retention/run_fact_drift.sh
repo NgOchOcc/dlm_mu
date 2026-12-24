@@ -7,7 +7,7 @@ out=${1:?out dir}
 D=saves/retention/unlearn/forget10/tofu_LLaDA-8B-Instruct_DiffusionSelectiveUnlearning_diru
 B=saves/unlearn/forget10/tofu_LLaDA-8B-Instruct_Diffusion
 M="GA NPO SimNPO WGA BST"
-ck=(teacher=saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs diru_140=$D)
+ck=(teacher=saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs diru_140=$D)
 for m in $M; do ck+=(${m}_125=${B}${m}_5ep_bs16_ckpt/checkpoint-125); done
 for k in 70 35 105 14 7 1; do ck+=(diru_$k=$D/updates/$(printf step_%04d $k)); done
 for s in 50 25 75 100; do for m in $M; do ck+=(${m}_$s=${B}${m}_5ep_bs16_ckpt/checkpoint-$s); done; done

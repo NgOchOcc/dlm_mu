@@ -49,9 +49,9 @@ def target_logp(model, rows, pos, tgt, vocab_size, bs=32):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model-dir", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
+    ap.add_argument("--model-dir", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs")
     ap.add_argument("--questions", nargs="+", required=True)
-    ap.add_argument("--k-percent", type=float, default=50)
+    ap.add_argument("--k-percent", type=float, default=25)
     ap.add_argument("--ts", default="0,0.25,0.5,0.75,1")
     ap.add_argument("--draws", type=int, default=16)
     ap.add_argument("--mc-trials", type=int, default=64)

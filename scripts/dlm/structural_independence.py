@@ -106,8 +106,8 @@ def measure(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
-    ap.add_argument("--k", type=int, default=50)
+    ap.add_argument("--model", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs")
+    ap.add_argument("--k", type=int, default=25)
     ap.add_argument("--bs", type=int, default=16)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", required=True)

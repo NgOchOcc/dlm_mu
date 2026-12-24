@@ -21,7 +21,7 @@ from model import get_model  # noqa: E402
 from evals.metrics.dlm_utils import derive_stop_token_ids  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
+ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs")
 ap.add_argument("--ks", type=int, nargs="+", default=[25, 50, 75, 100])
 ap.add_argument("--out", default="saves/prob_analysis/retained_fact_forgetness")
 ap.add_argument("--bs", type=int, default=32)

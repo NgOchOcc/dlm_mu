@@ -7,7 +7,7 @@
 #
 # usage: bash scripts/dlm/tofu/run_baselines_ckpt.sh [gpus]
 #   gpus  comma-separated GPU ids (default: all visible), e.g. 0,1 | 0,1,2,3 | 0,1,2,3,4,5,6,7
-# env: METHODS ("GA NPO SimNPO WGA BST"), FINETUNE_EPOCHS (target epochs, 150), OFFLOAD (1; 0 = no offload, 4+ GPUs)
+# env: METHODS ("GA NPO SimNPO WGA BST"), FINETUNE_EPOCHS (target epochs, 50), OFFLOAD (1; 0 = no offload, 4+ GPUs)
 # outputs: saves/{unlearn,eval}/forget10/tofu_LLaDA-8B-Instruct_Diffusion<method>_5ep_bs16_ckpt
 # logs: logs/baselines/<method>_5ep_bs16_ckpt.log, logs/baselines/weight_l2.txt
 set -euo pipefail

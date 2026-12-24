@@ -32,7 +32,7 @@ DATA_SPLITS="${3:-${DATA_SPLITS:-News Books}}"
 
 METHOD=DiffusionSDU
 
-QUERY_FACT_WEIGHTS="${QUERY_FACT_WEIGHTS:-0.1}"
+QUERY_FACT_WEIGHTS="${QUERY_FACT_WEIGHTS:-1.0}"
 PRESERVATION_WEIGHTS="${PRESERVATION_WEIGHTS:-0.1 0.5 1.0 2.0 5.0}"
 
 [[ -n "$DEVICES" ]] || die "no GPUs: pass them as the second argument, e.g. \

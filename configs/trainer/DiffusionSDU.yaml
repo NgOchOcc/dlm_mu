@@ -12,6 +12,6 @@ method_args:
   beta: 10.0
   # query_fact_loss: full-query teacher KL at copied-subject positions and the
   # EOS pad and terminator. The forget and query-fact reductions are normalized separately.
-  query_fact_weight: 0.1
+  query_fact_weight: 1.0
   # preservation_loss: teacher KL under the fact-ablated query at forget positions (0 = off).
-  preservation_weight: 1.0
+  preservation_weight: 0.2

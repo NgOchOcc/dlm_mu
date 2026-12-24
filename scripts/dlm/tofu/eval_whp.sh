@@ -7,7 +7,7 @@
 # usage: bash scripts/dlm/tofu/eval_whp.sh [gpus] [models...]
 #   gpus    comma-separated GPU ids (default: all visible), e.g. 0,1 | 0,1,2,3 | 0,1,2,3,4,5,6,7
 #   models  any of dream llada llada1.5 (default: llada llada1.5 dream)
-# env: FINETUNE_EPOCHS (150) and ALPHA (5), as given to run_whp.sh
+# env: FINETUNE_EPOCHS (50) and ALPHA (5), as given to run_whp.sh
 # example: FINETUNE_EPOCHS=30 bash scripts/dlm/tofu/eval_whp.sh 0,1 dream llada1.5
 set -uo pipefail
 umask 0000
@@ -21,7 +21,7 @@ models=("$@")
 (( ${#models[@]} )) || models=(llada llada1.5 dream)
 fail=0
 for m in "${models[@]}"; do
-    METHODS=WHP TASK_SUFFIX="_alpha${ALPHA:-5}_sft${FINETUNE_EPOCHS:-150}ep" OVERWRITE=1 \
+    METHODS=WHP TASK_SUFFIX="_alpha${ALPHA:-5}_sft${FINETUNE_EPOCHS:-50}ep" OVERWRITE=1 \
         bash scripts/dlm/tofu/evaluate.sh "$m" "$gpus" forget10 methods eval.tofu_dlm.overwrite=false || fail=1
 done
 exit "$fail"

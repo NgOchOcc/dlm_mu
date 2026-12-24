@@ -186,7 +186,7 @@ def summarize(out, states, names):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
+    ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs")
     ap.add_argument("--run", required=True, help="SDU unlearned model dir (theta_N)")
     ap.add_argument("--k", type=int, required=True, help="MC top-K%% of the run; caches saves/sdu_cache/llada_<set>_topk<K>.json")
     ap.add_argument("--beta", type=float, required=True)

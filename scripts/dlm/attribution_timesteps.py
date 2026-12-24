@@ -48,13 +48,14 @@ def main():
     ap.add_argument("--model-dir", required=True)
     ap.add_argument("--right-shift", action="store_true")
     ap.add_argument("--split", default="forget10")
-    ap.add_argument("--k-percent", type=int, default=50)
+    ap.add_argument("--k-percent", type=int, default=25)
     ap.add_argument("--mc-trials", type=int, default=32)
     ap.add_argument("--ts", default="0,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1")
     ap.add_argument("--samples", type=int, default=8)
     ap.add_argument("--bs", type=int, default=32)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--mask-cache", default=None, help="sdu_cache json: use the training K instead of recomputing it")
     args = ap.parse_args()
     ts = [float(t) for t in args.ts.split(",")]
     shift = int(args.right_shift)
@@ -76,6 +77,8 @@ def main():
     df = Counter(w for d in (ds, retain) for r in d.data for w in set(frags(r["answer"])))
     template = {w for w, c in df.items() if c >= 0.1 * (len(ds) + len(retain))} - FUNC
     shim = CopyShim(tok)
+    cache = ({int(i): v["query"] for i, v in json.load(open(args.mask_cache))["entries"].items()}
+             if args.mask_cache else None)
     mc_args = argparse.Namespace(num_mc_trials=args.mc_trials, entity_boost=1.6, k_percent_query=args.k_percent)
 
     out = Path(args.out)
@@ -86,7 +89,8 @@ def main():
         if e["index"] in done:
             continue
         ids, attn, block = e["ids"].cuda(), e["attn"].cuda(), e["block"].cuda()
-        sel = precompute_example(teacher, tok, mask_id, V, "cuda", ds[i], mc_args, random.Random(args.seed + e["index"]))["query"]
+        sel = cache[e["index"]] if cache is not None else \
+            precompute_example(teacher, tok, mask_id, V, "cuda", ds[i], mc_args, random.Random(args.seed + e["index"]))["query"]
         qpos = SU.prompt_mask(shim, ids[None], block[None], attn[None])[0].nonzero()[:, 0]
         words = build_word_groups(tok, ids, qpos)
         kmask = torch.zeros_like(block)
@@ -121,7 +125,8 @@ def main():
             r = tags == k
             n = hit[r].sum(0)
             stats[str(t)] = {"n": n.tolist(), **{k: ((v[r] * hit[r]).sum(0) / n.clamp_min(1)).tolist() for k, v in
-                                                 (("s", s), ("p_cond", lp_c.exp()), ("p_cf", lp_f.exp()))}}
+                                                 (("s", s), ("p_cond", lp_c.exp()), ("p_cf", lp_f.exp()),
+                                                  ("open", (lp_c > lp_f).float()))}}
         rec = {"index": e["index"], "question": e["question"], "qtype": e["qtype"],
                "masked_question": " ".join("[MASK]" if j in sel else w["text"] for j, w in enumerate(words)),
                "tokens": [tok.decode([int(ids[p])]) for p in fpos.tolist()],

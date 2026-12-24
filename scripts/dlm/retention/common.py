@@ -7,7 +7,7 @@ import torch
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-TEACHER = os.path.join(ROOT, "saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
+TEACHER = os.path.join(ROOT, "saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs")
 
 
 def load_model(path, dtype):

@@ -42,9 +42,9 @@ esac
 # query_fact_weight held fixed at its DiffusionSDU baseline (see run_sdu_all.sh)
 # while preservation_weight is swept across 5 settings.
 IFS=' ' read -r -a preservations <<< "${PRESERVATIONS:-0.0 0.1 0.5 1.0 2.0}"
-query_fact="${QUERY_FACT_WEIGHT:-0.1}"
+query_fact="${QUERY_FACT_WEIGHT:-1.0}"
 gpus="${GPUS:-0,1,2,3}"
-topk="${TOPK:-50}"
+topk="${TOPK:-25}"
 
 fail=0
 for preservation in "${preservations[@]}"; do

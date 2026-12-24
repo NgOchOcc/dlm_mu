@@ -13,7 +13,7 @@ gpus="${1:-${GPUS:-0,1,2,3}}"
 fail=0
 for k in ${TOPKS:-0 10 20 30 40 50 60 70 80 90 100}; do
     MODEL="${MODEL_KIND:-llada1.5}" GPUS="$gpus" SPLIT="${SETTING:-forget05}" TOPK="$k" \
-        BETA="${SDU_BETA:-10.0}" QUERY_FACT_WEIGHT="${SDU_QUERY_FACT_WEIGHT:-0.1}" PRESERVATION_WEIGHT="${SDU_PRESERVATION_WEIGHT:-1.0}" SKIP_DONE="${SKIP_DONE:-1}" \
+        BETA="${SDU_BETA:-10.0}" QUERY_FACT_WEIGHT="${SDU_QUERY_FACT_WEIGHT:-1.0}" PRESERVATION_WEIGHT="${SDU_PRESERVATION_WEIGHT:-0.2}" SKIP_DONE="${SKIP_DONE:-1}" \
         bash scripts/dlm/tofu/run_sdu.sh || { echo "[failed] K=${k}" >&2; fail=1; }
 done
 

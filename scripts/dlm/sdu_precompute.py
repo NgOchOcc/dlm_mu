@@ -79,7 +79,7 @@ def main():
     ap.add_argument("--start-index", type=int, default=0)
     ap.add_argument("--num-samples", type=int, default=None, help="default: whole split")
     ap.add_argument("--num-mc-trials", type=int, default=32)
-    ap.add_argument("--k-percent-query", type=int, default=50)
+    ap.add_argument("--k-percent-query", type=int, default=25)
     ap.add_argument(
         "--entity-boost", type=float, default=1.6,
         help="Boost capitalized/numeric query words before ",

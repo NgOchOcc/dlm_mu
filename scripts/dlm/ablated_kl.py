@@ -80,7 +80,7 @@ def summarize(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
+    ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs")
     ap.add_argument("--student", required=True)
     ap.add_argument("--mask-cache", required=True)
     ap.add_argument("--split", default="forget10")

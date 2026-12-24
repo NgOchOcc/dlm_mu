@@ -98,7 +98,7 @@ sdu_cache_for() {
         --question-key prompt \
         --answer-key response \
         --answer-index 1 \
-        --k-percent-query "${SDU_K_PERCENT:-50}" \
+        --k-percent-query "${SDU_K_PERCENT:-25}" \
         --entity-boost "${SDU_ENTITY_BOOST:-1.6}" \
         --out "$cache" >&2
     echo "$cache"
@@ -115,8 +115,8 @@ run_one() {
         local cache; cache=$(sdu_cache_for "$subject")
         extra+=("trainer.method_args.mask_cache_path=${cache}"
                 "trainer.method_args.beta=${SDU_BETA:-10.0}"
-                "trainer.method_args.query_fact_weight=${SDU_QUERY_FACT_WEIGHT:-0.1}"
-                "trainer.method_args.preservation_weight=${SDU_PRESERVATION_WEIGHT:-1.0}")
+                "trainer.method_args.query_fact_weight=${SDU_QUERY_FACT_WEIGHT:-1.0}"
+                "trainer.method_args.preservation_weight=${SDU_PRESERVATION_WEIGHT:-0.2}")
     fi
 
     assert_gpus

@@ -199,7 +199,7 @@ def summarize(tokdf, names):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
+    ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs")
     ap.add_argument("--models", nargs="+", required=True, help="name=path of unlearned models")
     ap.add_argument("--bs", type=int, default=32)
     ap.add_argument("--limit", type=int, default=None)

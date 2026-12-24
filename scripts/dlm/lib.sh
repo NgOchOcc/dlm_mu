@@ -102,7 +102,7 @@ dlm_config() {
             ;;
     esac
     # TOFU SFT models: the target (retain100 = TOFU full) and the retain references, trained FINETUNE_EPOCHS epochs
-    FINETUNE_EPOCHS="${FINETUNE_EPOCHS:-150}"
+    FINETUNE_EPOCHS="${FINETUNE_EPOCHS:-50}"
     SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_${FINETUNE_EPOCHS}epochs"
     RETAIN90_DIR="saves/finetune/tofu_${MODEL}_retain90_${FINETUNE_EPOCHS}epochs"
     RETAIN95_DIR="saves/finetune/tofu_${MODEL}_retain95_${FINETUNE_EPOCHS}epochs"

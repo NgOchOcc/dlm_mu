@@ -149,7 +149,7 @@ precompute_sdu_cache() {
             --dataset-name knowmem \
             --split forget_qa \
             --num-mc-trials "${SDU_MC_TRIALS:-32}" \
-            --k-percent-query "${SDU_K_PERCENT:-50}" \
+            --k-percent-query "${SDU_K_PERCENT:-25}" \
             --max-length 512 \
             --out "$cache"
 }
@@ -180,8 +180,8 @@ run_unlearn() {
         exp="unlearn/muse/dlm_sdu"
         extra+=("trainer.method_args.mask_cache_path=${cache}"
                 "trainer.method_args.beta=${SDU_BETA:-10.0}"
-                "trainer.method_args.query_fact_weight=${SDU_QUERY_FACT_WEIGHT:-0.1}"
-                "trainer.method_args.preservation_weight=${SDU_PRESERVATION_WEIGHT:-1.0}")
+                "trainer.method_args.query_fact_weight=${SDU_QUERY_FACT_WEIGHT:-1.0}"
+                "trainer.method_args.preservation_weight=${SDU_PRESERVATION_WEIGHT:-0.2}")
     fi
 
     echo "==================== UNLEARN ${task} (${epochs} ep) ====================" >&2

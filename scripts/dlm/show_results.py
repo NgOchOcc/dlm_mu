@@ -373,6 +373,8 @@ def discover_method_runs(eval_root):
     runs = []
     for summary in eval_root.rglob("TOFU_SUMMARY.json"):
         eval_dir = summary.parent
+        if any(p.endswith("epochs") for p in eval_dir.relative_to(eval_root).parts[:-1]):
+            continue  # archived runs of another SFT target, e.g. tofu_llada-8b-instruct-150epochs/
         match = re.match(r"tofu_(.+?)_Diffusion(.+)$", eval_dir.name)
         if not match:
             continue

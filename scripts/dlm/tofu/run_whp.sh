@@ -10,7 +10,7 @@
 # usage: bash scripts/dlm/tofu/run_whp.sh <dream|llada|llada1.5> [gpus]
 #   gpus  comma-separated GPU ids (default: all visible), e.g. 0,1 | 0,1,2,3 | 0,1,2,3,4,5,6,7
 # env:
-#   FINETUNE_EPOCHS  target model saves/finetune/tofu_<MODEL>_retain100_<FINETUNE_EPOCHS>epochs (150)
+#   FINETUNE_EPOCHS  target model saves/finetune/tofu_<MODEL>_retain100_<FINETUNE_EPOCHS>epochs (50)
 #   ALPHA            alpha in Eq. (1) (5)
 #   UNLEARN_EPOCHS   unlearning epochs (20)
 #   BATCH            effective batch of stages 1 and 3 (64); per-device batch x grad accumulation follow from the GPU count

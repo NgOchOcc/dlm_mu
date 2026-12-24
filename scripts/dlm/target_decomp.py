@@ -22,7 +22,7 @@ from model import get_model  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--dir", default="saves/prob_analysis/retained_fact_forgetness")
-ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
+ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs")
 ap.add_argument("--cache", default="saves/sdu_cache/llada_forget10_topk50.json")
 ap.add_argument("--beta", type=float, default=10.0)
 ap.add_argument("--query", default=None, help='JSON {index: [query word ids]} overriding the cache')

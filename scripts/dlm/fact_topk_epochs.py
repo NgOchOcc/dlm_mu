@@ -3,7 +3,7 @@
 Pairs: 5 per set (forget10 + the TOFU retain eval sets), from a seeded permutation, one per question type first.
 Fact tokens as in sdu_behavior.py. State: all fact tokens of the answer masked, the rest of the 128-token response
 block (scaffold, subject names, EOS pad) visible. Epoch 0 is the starting model theta0.
-Forget pairs also show the SDU target q* (theta0 teacher, cached query mask, the probed model as the student) at
+Forget pairs also show the SDU target q* (theta0 teacher, cached query mask) at
 each model's top-10 tokens, built as in training: copied subject words are hidden too. The other sets have no target (SDU trains on forget only).
 """
 
@@ -100,9 +100,8 @@ def teacher_state(model, shim, p, mask_id, V):
 
 
 @torch.no_grad()
-def target(model, shim, st, V):
-    student = logp(model, st["noised"], st["attn"], st["pos"], V)
-    return shim.position_targets(st["lp"][0].cuda(), st["lp"][1].cuda(), student, st["forget"].cuda())[1].cpu()
+def target(shim, st):
+    return shim.position_targets(st["lp"][0].cuda(), st["lp"][1].cuda(), st["forget"].cuda())[1].cpu()
 
 
 def plot_pair(info, results, names, tok, path, q=None):
@@ -179,10 +178,10 @@ def plot_overview(pairs, results, names, path, title):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
+    ap.add_argument("--teacher", default="saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs")
     ap.add_argument("--run", help="unlearning run dir with checkpoint-* per epoch")
-    ap.add_argument("--model", help="probe only this model (e.g. retain-only); q* uses it as the student")
-    ap.add_argument("--k", type=int, default=50, help="SDU query-mask K (percent)")
+    ap.add_argument("--model", help="probe only this model (e.g. retain-only)")
+    ap.add_argument("--k", type=int, default=25, help="SDU query-mask K (percent)")
     ap.add_argument("--beta", type=float, default=10.0)
     ap.add_argument("--n", type=int, default=5)
     ap.add_argument("--seed", type=int, default=0)
@@ -216,6 +215,7 @@ def main():
 
     model.cuda().eval().requires_grad_(False)
     states = {p["k"]: teacher_state(model, shim, p, tok.mask_token_id, len(tok)) for p in pairs if p["set"] == "forget"}
+    q_star = {k: target(shim, st) for k, st in states.items()}
 
     results, qs = {}, {}
     for name, path in paths.items():
@@ -225,7 +225,7 @@ def main():
             model, _ = load(path)
         model.cuda().eval().requires_grad_(False)
         results[name] = probe(model, pairs, tok.mask_token_id, len(tok))
-        qs[name] = {k: target(model, shim, st, len(tok)) for k, st in states.items()}
+        qs[name] = q_star
         print(name, path, flush=True)
 
     names = list(paths)

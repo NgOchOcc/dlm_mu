@@ -10,7 +10,7 @@ import torch
 from safetensors import safe_open
 
 args = sys.argv[1:]
-base = Path("saves/finetune/tofu_LLaDA-8B-Instruct_retain100_150epochs")
+base = Path("saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs")
 if "--base" in args:
     i = args.index("--base")
     base = Path(args[i + 1])

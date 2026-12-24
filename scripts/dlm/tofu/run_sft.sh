@@ -7,7 +7,7 @@
 #   gpus   comma-separated GPU ids (default: all visible), e.g. 0,1 | 0,1,2,3 | 0,1,2,3,4,5,6,7
 #   split  retain100 (default) | retain90 | retain95 | retain99
 # env:
-#   FINETUNE_EPOCHS  training epochs (150); output saves/finetune/tofu_<MODEL>_<split>_<FINETUNE_EPOCHS>epochs,
+#   FINETUNE_EPOCHS  training epochs (50); output saves/finetune/tofu_<MODEL>_<split>_<FINETUNE_EPOCHS>epochs,
 #                    the dir the unlearning scripts use as target when run with the same FINETUNE_EPOCHS
 #   SAVE_EVERY       keep the model every N epochs as <output>/checkpoint-<step> (5); only the newest keeps its
 #                    optimizer state (for resuming)
