@@ -29,13 +29,13 @@
 #   NO_EVAL=1                  skip every evaluation
 #   OVERWRITE=1                redo work that already has results on disk
 #   UNLEARN_EPOCHS             epochs for every method except SDU (default: 5)
-#   SDU_EPOCHS                 epochs for SDU/SelectiveUnlearning (default: 5)
+#   SDU_EPOCHS                 epochs for SDU (default: 5)
 #   UNLEARN_LR                 learning rate for every method (default: 3e-6)
 #   NO_UNLEARN=1               stop after the SFT phases
 #   KNOWMEM_SFT=0              skip the knowmem QA SFT phase (default: on)
 #   KNOWMEM_SFT_EPOCHS         epochs for that phase (default: 5)
 #   RUN_TAG                    suffix for checkpoint/eval names (sweeps)
-#   TRAIN_BS / GRAD_ACCUM / SDU_BETA / SDU_PRESERVE_WEIGHT
+#   TRAIN_BS / GRAD_ACCUM / SDU_BETA / SDU_QUERY_FACT_WEIGHT / SDU_PRESERVATION_WEIGHT
 #                              other hyperparameter overrides
 set -euo pipefail
 # Run from the repository root. The job runner starts the script there and asks
@@ -155,10 +155,10 @@ precompute_sdu_cache() {
 }
 
 # ------------------------------------------------------------ unlearn --------
-# Epochs for a method: the selective family trains longer than the baselines.
+# Epochs for a method: SDU trains longer than the baselines.
 epochs_for() {
     case "$1" in
-        DiffusionSDU|DiffusionSelectiveUnlearning) echo "$SDU_EPOCHS" ;;
+        DiffusionSDU) echo "$SDU_EPOCHS" ;;
         *) echo "$UNLEARN_EPOCHS" ;;
     esac
 }
@@ -175,24 +175,14 @@ run_unlearn() {
     if [[ -n "$UNLEARN_LR" ]]; then
         extra+=("trainer.args.learning_rate=${UNLEARN_LR}")
     fi
-    # Both selective methods take the same beta / preserve_weight loss balance
-    # and the same longer schedule; only SDU additionally reads its query mask
-    # from the offline cache.
-    case "$trainer" in
-        DiffusionSDU)
-            exp="unlearn/muse/dlm_sdu"
-            extra+=("trainer.method_args.mask_cache_path=${cache}")
-            ;;
-        DiffusionSelectiveUnlearning)
-            exp="unlearn/muse/dlm_selective_unlearning"
-            ;;
-    esac
-    case "$trainer" in
-        DiffusionSDU|DiffusionSelectiveUnlearning)
-            extra+=("trainer.method_args.beta=${SDU_BETA:-10.0}"
-                    "trainer.method_args.preserve_weight=${SDU_PRESERVE_WEIGHT:-0.1}")
-            ;;
-    esac
+    # SDU reads its query mask from the offline cache.
+    if [[ "$trainer" == DiffusionSDU ]]; then
+        exp="unlearn/muse/dlm_sdu"
+        extra+=("trainer.method_args.mask_cache_path=${cache}"
+                "trainer.method_args.beta=${SDU_BETA:-10.0}"
+                "trainer.method_args.query_fact_weight=${SDU_QUERY_FACT_WEIGHT:-1.0}"
+                "trainer.method_args.preservation_weight=${SDU_PRESERVATION_WEIGHT:-0.2}")
+    fi
 
     echo "==================== UNLEARN ${task} (${epochs} ep) ====================" >&2
     CUDA_VISIBLE_DEVICES=${GPUS} accelerate launch \

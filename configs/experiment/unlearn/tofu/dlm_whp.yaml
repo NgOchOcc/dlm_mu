@@ -1,14 +1,19 @@
 # @package _global_
-# Forget-only entity-counterfactual selective unlearning for masked-diffusion
-# LMs on TOFU. Both frozen-teacher passes and the student share one answer state
-# whose mask is the union of ordinary diffusion noise and answer entity tokens.
+# WHP (Eldan & Russinovich 2023) for masked-diffusion LMs on TOFU: fine-tune on
+# the original forget QA with precomputed generic-prediction labels as targets.
+# Forget-only, as in the paper. The collator keeps the dataset index, which keys
+# the label file.
 defaults:
   - override /model: LLaDA-8B-Instruct
-  - override /trainer: DiffusionSelectiveUnlearning
+  - override /trainer: DiffusionWHP
   - override /data: unlearn
   - override /data/datasets@data.forget: TOFU_QA_forget
   - override /data/datasets@data.retain: null
+<<<<<<< HEAD:configs/experiment/unlearn/tofu/dlm_selective_unlearning.yaml
   - override /collator: DiffusionUnlearnDataCollator
+=======
+  - override /collator: DataCollatorForSupervisedDatasetwithIndex
+>>>>>>> 9bf201ca6cc970b93bd330006cc00a98ea4f249e:configs/experiment/unlearn/tofu/dlm_whp.yaml
   - override /eval: tofu_dlm
 
 forget_split: forget10
@@ -36,6 +41,9 @@ trainer:
     warmup_epochs: 1.0
     learning_rate: 1e-5
     weight_decay: 0.01
-    num_train_epochs: 9
+    num_train_epochs: 20
+    do_eval: false
+    eval_on_start: false
+    eval_strategy: "no"  # evaluated once afterwards by unlearn.sh / not needed
 
 task_name: ???

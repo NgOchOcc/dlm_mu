@@ -66,7 +66,7 @@ else
 fi
 TRAIN_ACCEL="${TRAIN_ACCEL:-$_ACCEL_DEFAULT}"
 UNLEARN_ACCEL="${UNLEARN_ACCEL:-$_ACCEL_DEFAULT}"
-EVAL_ACCEL="${EVAL_ACCEL:-configs/accelerate/eval_4gpu.yaml}"
+EVAL_ACCEL="${EVAL_ACCEL:-configs/accelerate/eval_multigpu.yaml}"
 TRAIN_BS="${TRAIN_BS:-4}"
 GRAD_ACCUM="${GRAD_ACCUM:-4}"
 EXP_OVERRIDE="${EXP:-}"
@@ -97,6 +97,7 @@ dlm_config() {
             RIGHT_SHIFT=False
             LOSS_WEIGHT=scheduler
             GRAD_CKPT=false
+<<<<<<< HEAD
             ;;
         llada2|llada2.0)
             MODEL="LLaDA2.0-mini"
@@ -104,17 +105,25 @@ dlm_config() {
             RIGHT_SHIFT=False
             LOSS_WEIGHT=scheduler
             GRAD_CKPT=true
+=======
+>>>>>>> 9bf201ca6cc970b93bd330006cc00a98ea4f249e
             ;;
         *)
             die "usage: <script> <dream|llada|llada1.5|llada2.0> [gpus] [...]"
             ;;
     esac
+<<<<<<< HEAD
     FINETUNE_EPOCHS="${SFT_EPOCHS:-50}"
     if [[ "$MODEL_FAMILY" == dream ]]; then
         SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_${FINETUNE_EPOCHS}_epochs"
     else
         SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_${FINETUNE_EPOCHS}epochs"
     fi
+=======
+    # TOFU SFT models: the target (retain100 = TOFU full) and the retain references, trained FINETUNE_EPOCHS epochs
+    FINETUNE_EPOCHS="${FINETUNE_EPOCHS:-50}"
+    SFT_DIR="saves/finetune/tofu_${MODEL}_retain100_${FINETUNE_EPOCHS}epochs"
+>>>>>>> 9bf201ca6cc970b93bd330006cc00a98ea4f249e
     RETAIN90_DIR="saves/finetune/tofu_${MODEL}_retain90_${FINETUNE_EPOCHS}epochs"
     RETAIN95_DIR="saves/finetune/tofu_${MODEL}_retain95_${FINETUNE_EPOCHS}epochs"
     RETAIN99_DIR="saves/finetune/tofu_${MODEL}_retain99_${FINETUNE_EPOCHS}epochs"
@@ -125,9 +134,20 @@ dlm_config() {
     LOSS_WEIGHT="${LOSS_WEIGHT_OVERRIDE:-$LOSS_WEIGHT}"
 }
 
+<<<<<<< HEAD
 # -----------------------------------------------------------------------------
 # Paths / checkpoints
 # -----------------------------------------------------------------------------
+=======
+# Per-device batch (at most TRAIN_BS) and gradient accumulation giving an effective batch of $1 on the GPUs in $GPUS.
+set_batch() {
+    local n; n=$(ngpus "$GPUS")
+    (( TRAIN_BS * n <= $1 )) || TRAIN_BS=$(( $1 / n ))
+    GRAD_ACCUM=$(( $1 / (TRAIN_BS * n) ))
+    (( TRAIN_BS * GRAD_ACCUM * n == $1 )) || die "effective batch $1 does not split over $n GPU(s)"
+    export TRAIN_BS GRAD_ACCUM
+}
+>>>>>>> 9bf201ca6cc970b93bd330006cc00a98ea4f249e
 
 resolve_ckpt() {
     local dir=$1 latest
@@ -187,7 +207,6 @@ DEFAULT_METHODS=(
     DiffusionGD
     DiffusionMDU
     DiffusionSDU
-    DiffusionSelectiveUnlearning
 )
 
 parse_methods() {
@@ -214,11 +233,19 @@ method_setup() {
             [[ -n "${GRADDIFF_LR:-}" ]] && METHOD_ARGS=(trainer.args.learning_rate="${GRADDIFF_LR}")
             EXP=unlearn/tofu/dlm
             ;;
+<<<<<<< HEAD
         DiffusionMDU)                     EXP=unlearn/tofu/dlm_mdu ;;
         DiffusionBST)                     EXP=unlearn/tofu/dlm_bst; RETAIN_ALREADY_NULL=1 ;;
         DiffusionSDU)                     EXP=unlearn/tofu/dlm_sdu; RETAIN_ALREADY_NULL=1 ;;
         DiffusionSelectiveUnlearning)     EXP=unlearn/tofu/dlm_selective_unlearning; RETAIN_ALREADY_NULL=1 ;;
         *)                                EXP=unlearn/tofu/dlm ;;
+=======
+        DiffusionMDU)       EXP=unlearn/tofu/dlm_mdu ;;
+        DiffusionBST)       EXP=unlearn/tofu/dlm_bst ; RETAIN_ALREADY_NULL=1 ;;
+        DiffusionSDU)       EXP=unlearn/tofu/dlm_sdu ; RETAIN_ALREADY_NULL=1 ;;
+        DiffusionWHP)       EXP=unlearn/tofu/dlm_whp ; RETAIN_ALREADY_NULL=1 ;;
+        *)                  EXP=unlearn/tofu/dlm ;;
+>>>>>>> 9bf201ca6cc970b93bd330006cc00a98ea4f249e
     esac
     [[ -n "$EXP_OVERRIDE" ]] && EXP="$EXP_OVERRIDE"
     return 0
@@ -242,6 +269,7 @@ _accelerate_run() {
     nproc=$(ngpus "$GPUS")
     port=$(free_port "${MAIN_PORT:-29600}")
     CUDA_VISIBLE_DEVICES=${GPUS} accelerate launch \
+<<<<<<< HEAD
         --config_file "${accel}" \
         --num_processes "${nproc}" \
         --main_process_port "${port}" \
@@ -267,6 +295,12 @@ tofu_train() {
     _set_dlm_common_overrides
     _accelerate_run "${TRAIN_ACCEL}" src/train.py \
         experiment=finetune/tofu/dlm \
+=======
+        --config_file "${TRAIN_ACCEL}" --num_processes "${nproc}" --main_process_port "${port}" \
+        src/train.py \
+        experiment=${TRAIN_EXP:-finetune/tofu/dlm} \
+        model=${MODEL} \
+>>>>>>> 9bf201ca6cc970b93bd330006cc00a98ea4f249e
         task_name=${task} \
         trainer.args.num_train_epochs=${epochs} \
         trainer.args.save_strategy=${SAVE_STRATEGY:-epoch} \

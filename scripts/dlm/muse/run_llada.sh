@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Full MUSE run for LLaDA-1.5: the five baselines, then the SelectiveUnlearning
+# Full MUSE run for LLaDA-1.5: the five baselines, then the SDU
 # sweep, over both corpora.
 #
 # The SFT phases are assumed done -- this script only unlearns. Each method
@@ -42,9 +42,9 @@ if [[ ! -d "$DLM_DATASET_DIR" ]]; then
     echo "note: ${DLM_DATASET_DIR} not found -- datasets will come from the Hub." >&2
     echo "      Run: python3 scripts/dlm/muse/download_data.py" >&2
 fi
-# A beta sweep at pw=0.1 plus a preserve sweep at beta=10 -- not a full grid,
-# hence PAIRS rather than BETAS x PRESERVE_WEIGHTS.
-PAIRS="${PAIRS:-1:0.1 2:0.1 5:0.1 10:0.1 20:0.1 10:0.2 10:0.4 10:0.6 10:1.0}"
+# A preservation sweep at qf=0.1 plus a query-fact sweep at pr=1.0 -- not a full
+# grid, hence PAIRS rather than QUERY_FACT_WEIGHTS x PRESERVATION_WEIGHTS.
+PAIRS="${PAIRS:-0.1:0.1 0.1:0.5 0.1:1.0 0.1:2.0 0.1:5.0 0.2:1.0 0.4:1.0 0.6:1.0 1.0:1.0}"
 
 echo "=== MUSE: ${MODEL} ==="
 echo "  gpus      : ${GPUS_ARG}"
@@ -66,7 +66,7 @@ if [[ "${SKIP_BASELINES:-0}" == 0 ]]; then
 fi
 
 if [[ "${SKIP_SWEEP:-0}" == 0 ]]; then
-    echo "######## step 2: SelectiveUnlearning sweep ########"
+    echo "######## step 2: SDU sweep ########"
     PAIRS="$PAIRS" \
         bash scripts/dlm/muse/selective_sweep.sh "$MODEL" "$GPUS_ARG" "$DATA_SPLITS" \
         || { echo "[warn] sweep FAILED" >&2; fail=1; }

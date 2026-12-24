@@ -23,7 +23,7 @@
 # RUN_TAG suffixes the method label used for checkpoints/eval dirs (but not the
 # real trainer), so several hyperparameter variants of the same method can run
 # side by side without colliding -- see selective_sweep.sh.
-#   SDU_BETA=20 RUN_TAG=b20 METHODS=SDU scripts/dlm/rwku/unlearn.sh dream 0
+#   SDU_PRESERVATION_WEIGHT=2 RUN_TAG=pr2 METHODS=SDU scripts/dlm/rwku/unlearn.sh dream 0
 set -euo pipefail
 # Run from the repository root. The job runner starts the script there and
 # asks it not to change directory, so this only verifies the assumption instead
@@ -43,7 +43,7 @@ load_subjects
 
 SETTING="${SETTING:-train_v1}"
 # RUN_TAG distinguishes parallel hyperparameter-sweep runs of the same method
-# (e.g. different SDU_BETA/SDU_PRESERVE_WEIGHT) so their checkpoints and eval
+# (e.g. different SDU_QUERY_FACT_WEIGHT/SDU_PRESERVATION_WEIGHT) so their checkpoints and eval
 # results never collide. Empty by default -- unset, this is a no-op.
 RUN_TAG="${RUN_TAG:-}"
 TAG_SUFFIX="${RUN_TAG:+_${RUN_TAG}}"
@@ -54,7 +54,7 @@ EPOCHS="${UNLEARN_EPOCHS:-1}"
 
 epochs_for() {
     case "$1" in
-        DiffusionSDU|DiffusionSelectiveUnlearning) echo "$SDU_EPOCHS" ;;
+        DiffusionSDU) echo "$SDU_EPOCHS" ;;
         *)            echo "$EPOCHS" ;;
     esac
 }
@@ -109,24 +109,15 @@ run_one() {
     local exp=unlearn/rwku/dlm
     local epochs; epochs=$(epochs_for "$method")
     local extra=()
-    # Both selective methods take the same beta / preserve_weight loss balance;
-    # only SDU additionally reads its query mask from the offline cache.
-    case "$method" in
-        DiffusionSDU)
-            exp=unlearn/rwku/dlm_sdu
-            local cache; cache=$(sdu_cache_for "$subject")
-            extra+=("trainer.method_args.mask_cache_path=${cache}")
-            ;;
-        DiffusionSelectiveUnlearning)
-            exp=unlearn/rwku/dlm_selective_unlearning
-            ;;
-    esac
-    case "$method" in
-        DiffusionSDU|DiffusionSelectiveUnlearning)
-            extra+=("trainer.method_args.beta=${SDU_BETA:-10.0}"
-                    "trainer.method_args.preserve_weight=${SDU_PRESERVE_WEIGHT:-0.1}")
-            ;;
-    esac
+    # SDU reads its query mask from the offline cache.
+    if [[ "$method" == DiffusionSDU ]]; then
+        exp=unlearn/rwku/dlm_sdu
+        local cache; cache=$(sdu_cache_for "$subject")
+        extra+=("trainer.method_args.mask_cache_path=${cache}"
+                "trainer.method_args.beta=${SDU_BETA:-10.0}"
+                "trainer.method_args.query_fact_weight=${SDU_QUERY_FACT_WEIGHT:-1.0}"
+                "trainer.method_args.preservation_weight=${SDU_PRESERVATION_WEIGHT:-0.2}")
+    fi
 
     assert_gpus
     require_gpus
@@ -162,7 +153,7 @@ echo "  model    : ${MODEL_KEY} (${MODEL}) <- ${BASE_CKPT}"
 echo "  methods  : ${METHOD_LIST[*]}"
 echo "  entities : ${#RWKU_SUBJECTS[@]}"
 echo "  setting  : ${SETTING}  (lr ${LR}, bs ${BS})"
-echo "  epochs   : ${EPOCHS} (${SDU_EPOCHS} for SDU/SelectiveUnlearning)"
+echo "  epochs   : ${EPOCHS} (${SDU_EPOCHS} for SDU)"
 echo "  runs     : $(( ${#METHOD_LIST[@]} * ${#RWKU_SUBJECTS[@]} ))"
 echo
 
