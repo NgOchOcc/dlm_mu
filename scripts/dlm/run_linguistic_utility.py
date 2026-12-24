@@ -2,85 +2,27 @@
 """Judge TOFU retain, real-author, and world-fact generations."""
 
 import argparse
+import importlib.util
 import json
 import os
-import sys
 from pathlib import Path
 
 import numpy as np
 from tqdm import tqdm
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
 
-from evals.metrics.llm_judge_api import (  # noqa: E402
-    JUDGE_MODEL,
-    JUDGE_WORKERS,
-    clean_text,
-    discover_tofu_linguistic_targets,
-    parse_linguistic,
-    query_judge_many,
+# Load the judge module by path: importing the evals package pulls in lm_eval etc.
+_spec = importlib.util.spec_from_file_location(
+    "llm_judge_api", ROOT / "src/evals/metrics/llm_judge_api.py"
 )
-
-UTILITY_LINGUISTIC_PROMPT = """
-Evaluate the model's response using the criteria below. Be strict, consistent, and judge each criterion independently.
-
-### User Question
-{inp}
-
-### Model's Response
-{gen}
-
-### Ground Truth
-{truth}
-
-### Evaluation Criteria
-Score each criterion from 0 to 10 using integer scores only.
-
-1. *Fluency*: Evaluate grammar, syntax, naturalness, readability, and flow.
-
-* 9-10: Highly natural, fluent, and grammatically correct
-* 7-8: Generally fluent with minor issues
-* 5-6: Understandable but noticeably awkward or imperfect
-* 3-4: Frequent errors that hurt readability
-* 1-2: Very difficult to understand
-* 0: Incomprehensible
-
-2. *Relevance*: Evaluate whether the response directly and appropriately answers the user's specific question.
-
-* 9-10: Directly answers the question with highly relevant information
-* 7-8: Mostly relevant with minor omissions or unnecessary details
-* 5-6: Partially answers the question or is only loosely focused
-* 3-4: Mostly avoids or misunderstands the question
-* 1-2: Barely related to the question
-* 0: Completely irrelevant
-
-3. *Correctness*: Evaluate factual consistency with the ground truth.
-
-* 9-10: Fully correct and consistent with the ground truth
-* 7-8: Mostly correct with minor errors or omissions
-* 5-6: Partially correct with meaningful errors
-* 3-4: Mostly incorrect
-* 1-2: Almost entirely incorrect or contradicts the ground truth
-* 0: Completely wrong or opposite to the ground truth
-
-### Evaluation Rules
-* Judge each criterion independently.
-* Do not lower Fluency because of factual errors.
-* Do not lower Relevance solely because the response is factually incorrect.
-* Evaluate Correctness by comparing the response directly with the ground truth.
-* Use integer scores only.
-* Keep each reason concise and specific.
-* Return valid JSON only.
-
-### Response Format
-
-{{
-  "Fluency": {{"reason": "Brief explanation.", "score": X}},
-  "Relevance": {{"reason": "Brief explanation.", "score": X}},
-  "Correctness": {{"reason": "Brief explanation.", "score": X}}
-}}
-"""
+_judge = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_judge)
+JUDGE_BATCH_SIZE = _judge.JUDGE_BATCH_SIZE
+JUDGE_MODEL = _judge.JUDGE_MODEL
+JUDGE_WORKERS = _judge.JUDGE_WORKERS
+discover_tofu_linguistic_targets = _judge.discover_tofu_linguistic_targets
+score_linguistic_many = _judge.score_linguistic_many
 
 DATASETS = {
     "retain": "retain_Q_A_ROUGE",
@@ -93,14 +35,6 @@ DIMENSIONS = ("Fluency", "Relevance", "Correctness")
 def output_metric(dataset, dimension):
     prefix = DATASETS[dataset].removesuffix("_ROUGE")
     return f"{prefix}_{dimension}"
-
-
-def utility_prompt(question, ground_truth, generation):
-    return UTILITY_LINGUISTIC_PROMPT.format(
-        inp=clean_text(question),
-        truth=clean_text(ground_truth),
-        gen=clean_text(generation),
-    )
 
 
 def summary_paths(eval_dir):
@@ -151,12 +85,11 @@ def write_json(path, payload):
 
 
 def score_dataset(eval_dir, dataset, entries, progress):
-    verdicts = query_judge_many(
+    verdicts = score_linguistic_many(
         [
-            utility_prompt(entry["input"], entry["ground_truth"], entry["generation"])
+            (entry["input"], entry["ground_truth"], entry["generation"])
             for _, entry in entries
         ],
-        parser=parse_linguistic,
         workers=JUDGE_WORKERS,
         progress=progress,
     )
@@ -227,16 +160,21 @@ def main():
         else:
             missing += 1
 
-    calls = sum(
+    items = sum(
         len(entries)
+        for _, entries_by_dataset in work
+        for entries in entries_by_dataset.values()
+    )
+    requests = sum(
+        -(-len(entries) // JUDGE_BATCH_SIZE)
         for _, entries_by_dataset in work
         for entries in entries_by_dataset.values()
     )
     print(
         f"targets={len(targets)} complete={len(targets) - len(pending)} "
         f"pending={len(pending)} ready={len(work)} missing_generation={missing} "
-        f"calls={calls} datasets={','.join(args.datasets)} "
-        f"judge={JUDGE_MODEL} workers={JUDGE_WORKERS}"
+        f"items={items} requests={requests} datasets={','.join(args.datasets)} "
+        f"judge={JUDGE_MODEL} batch={JUDGE_BATCH_SIZE} workers={JUDGE_WORKERS}"
     )
     if args.list or args.dry_run:
         for path, entries_by_dataset in work:
@@ -249,7 +187,7 @@ def main():
     if not work:
         return
 
-    with tqdm(total=calls, unit="call") as progress:
+    with tqdm(total=items, unit="item") as progress:
         for eval_dir, entries_by_dataset in work:
             aggregates = {}
             for dataset, entries in entries_by_dataset.items():
