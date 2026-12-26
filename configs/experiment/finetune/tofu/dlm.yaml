@@ -1,0 +1,36 @@
+# @package _global_
+# Masked-diffusion (LLaDA/Dream) full-finetune on TOFU — produces the "Base"
+# (target) model that unlearning starts from. DLM counterpart of
+# experiment/finetune/tofu/default.yaml: swaps in a diffusion backbone, the
+# DiffusionFinetune trainer, and the tofu_dlm eval suite. Trains on TOFU_QA_full
+# (retain + forget), the same data the AR target model is finetuned on.
+defaults:
+  - override /model: LLaDA-8B-Instruct
+  - override /trainer: DiffusionFinetune
+  - override /data/datasets@data.train: TOFU_QA_full
+  - override /collator: DiffusionSFTDataCollator
+  - override /eval: tofu_dlm
+
+mode: finetune
+
+forget_split: forget10
+holdout_split: holdout10
+retain_logs_path: null
+
+# Model-specific objective and collation are resolved from model.dlm_training.
+
+eval:
+  tofu_dlm:
+    forget_split: ${forget_split}
+    holdout_split: ${holdout_split}
+    retain_logs_path: ${retain_logs_path}
+    overwrite: true
+
+trainer:
+  args:
+    learning_rate: 1e-5
+    weight_decay: 0.01
+    warmup_epochs: 1.0
+    num_train_epochs: 5
+
+task_name: tofu_LLaDA-8B-Instruct_full

@@ -1,0 +1,20 @@
+# Diffusion Language Model config (LLaDA-1.5).
+# Loaded via model/dlm.py (dllm package), not the autoregressive AutoModelForCausalLM path.
+model_type: dlm
+dlm_training:
+  # LLaDA-1.5 is based on LLaDA-8B-Instruct and keeps the same MDLM
+  # noising/loss semantics; it differs in checkpoint/alignment training.
+  family: llada1.5
+  scheduler_name: LinearAlphaScheduler
+  loss_weight_type: scheduler
+  right_shift_logits: false
+  sft_collator: llada
+model_args:
+  pretrained_model_name_or_path: "GSAI-ML/LLaDA-1.5"
+  torch_dtype: bfloat16
+tokenizer_args:
+  pretrained_model_name_or_path: "GSAI-ML/LLaDA-1.5"
+template_args:
+  apply_chat_template: True
+  # No system prompt — matches the MDU benchmark (user-only chat template).
+  system_prompt: null

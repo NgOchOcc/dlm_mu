@@ -1,0 +1,8 @@
+DiffusionDataCollator:
+  handler: DiffusionDataCollator
+  args:
+    model_family: ${model.dlm_training.family}
+    phase: unlearn
+    dream_perbatch_cutoff: true
+    dream_resp_cutoff_ratio: 0.0
+
