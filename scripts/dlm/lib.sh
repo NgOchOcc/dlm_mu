@@ -225,6 +225,10 @@ method_setup() {
         DiffusionMDU)                     EXP=unlearn/tofu/dlm_mdu ;;
         DiffusionBST)                     EXP=unlearn/tofu/dlm_bst; RETAIN_ALREADY_NULL=1 ;;
         DiffusionSDU)                     EXP=unlearn/tofu/dlm_sdu; RETAIN_ALREADY_NULL=1 ;;
+        DiffusionWHP)
+            EXP=unlearn/tofu/dlm_whp; RETAIN_ALREADY_NULL=1
+            METHOD_ARGS=(trainer.method_args.generic_labels_path="${WHP_LABELS:?set WHP_LABELS to the generic-labels JSON}")
+            ;;
         DiffusionSelectiveUnlearning)     EXP=unlearn/tofu/dlm_selective_unlearning; RETAIN_ALREADY_NULL=1 ;;
         *)                                EXP=unlearn/tofu/dlm ;;
     esac

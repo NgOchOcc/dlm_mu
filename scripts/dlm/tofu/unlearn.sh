@@ -41,5 +41,3 @@ for index in "${!splits[@]}"; do
             "paths.output_dir=${OUTPUT_ROOT}/eval/${task}"
     done
 done
-
-python scripts/dlm/show_results.py || true

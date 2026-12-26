@@ -7,9 +7,9 @@
 #       [forget-splits] [hydra overrides...]
 #
 # Examples:
-#   bash scripts/dlm/tofu/evaluate_checkpoint.sh \
-#       saves/finetune/tofu_LLaDA-8B-Instruct_retain100_50epochs \
-#       llada 0,1,2,3,4,5,6,7 forget10,forget05,forget01
+# bash scripts/dlm/tofu/evaluate_checkpoint.sh \
+#     saves/finetune/tofu_Dream-v0-Instruct-7B_retain90_50epochs \
+#     dream 0,1,2,3,4,5,6,7 forget10
 #
 #   TASK_NAME=my_checkpoint OVERWRITE=1 \
 #       bash scripts/dlm/tofu/evaluate_checkpoint.sh \
@@ -57,5 +57,3 @@ done
 
 fail=0
 eval_plan_run "$@" || fail=1
-python scripts/dlm/show_results.py || true
-exit "$fail"

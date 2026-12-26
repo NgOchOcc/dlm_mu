@@ -9,11 +9,7 @@ defaults:
   - override /data: unlearn
   - override /data/datasets@data.forget: TOFU_QA_forget
   - override /data/datasets@data.retain: null
-<<<<<<< HEAD:configs/experiment/unlearn/tofu/dlm_selective_unlearning.yaml
-  - override /collator: DiffusionUnlearnDataCollator
-=======
-  - override /collator: DataCollatorForSupervisedDatasetwithIndex
->>>>>>> 9bf201ca6cc970b93bd330006cc00a98ea4f249e:configs/experiment/unlearn/tofu/dlm_whp.yaml
+  - override /collator: DiffusionUnlearnDataCollatorWithIndex
   - override /eval: tofu_dlm
 
 forget_split: forget10
