@@ -35,9 +35,12 @@ def _load_cache(mask_cache_path):
 class DiffusionSDU(DiffusionSelectiveUnlearning):
     """Selective unlearning whose query entity mask comes from an offline MC cache."""
 
-    def __init__(self, mask_cache_path, *args, **kwargs):
+    def __init__(self, mask_cache_path, fact_cache_path=None, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._sdu_cache = _load_cache(mask_cache_path)
+        # answer-fact token offsets (scripts/dlm/sdu_fact_cache.py), hidden in the preservation context
+        self._fact_cache = ({int(i): v for i, v in json.load(open(fact_cache_path))["entries"].items()}
+                            if fact_cache_path else None)
         self._current_index = None
 
     def sample_selective_state(self, model, forget):
@@ -48,6 +51,18 @@ class DiffusionSDU(DiffusionSelectiveUnlearning):
             )
         self._current_index = forget["index"]
         return super().sample_selective_state(model, forget)
+
+    def preservation_hide(self, state):
+        hide = super().preservation_hide(state)
+        if self._fact_cache is None:
+            return hide
+        answer_mask = state["answer_mask"]
+        facts = torch.zeros_like(answer_mask)
+        for batch_index in range(answer_mask.shape[0]):
+            answer = answer_mask[batch_index].nonzero(as_tuple=True)[0]
+            offsets = [o for o in self._fact_cache[int(self._current_index[batch_index])] if o < answer.numel()]
+            facts[batch_index, answer[offsets]] = True
+        return facts if hide is None else hide | facts
 
     def query_entity_mask(self, input_ids, answer_mask, attention_mask):
         """Query positions selected offline as leaking the memorized answer."""

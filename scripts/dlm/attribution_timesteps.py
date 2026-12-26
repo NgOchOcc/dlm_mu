@@ -2,8 +2,10 @@
 
 Same state as DiffusionSDU training: K = MC top-K% query words (sdu_precompute selection, model = its own
 teacher), copied subjects always hidden, every other response slot masked w.p. t, s read at masked forget
-positions (answer text minus copies and stops). At t=0 only position i (+ copies) is masked; for 0<t<1,
-ceil(--samples/t) draws give ~--samples scores per position. One jsonl line per example; reruns skip done ones.
+positions (answer text minus copies and stops). --cf widens the fact-ablated context: `response` also masks
+response words made of K-word fragments (matched per word), `facts` also masks the answer-fact words.
+At t=0 only position i (+ copies) is masked; for 0<t<1, ceil(--samples/t) draws give ~--samples scores per position.
+One jsonl line per example; reruns skip done ones.
 """
 
 import argparse
@@ -26,6 +28,7 @@ from data.qa import QADataset  # noqa: E402
 from model import get_model  # noqa: E402
 from trainer.dlm.unlearn.query_importance import build_word_groups  # noqa: E402
 from trainer.dlm.unlearn.selective_unlearning import DiffusionSelectiveUnlearning as SU  # noqa: E402
+from trainer.dlm.unlearn.selective_unlearning import content_fragments, content_group_indices, group_word_indices  # noqa: E402
 from sdu_behavior import FUNC, Shim, frags, prepare  # noqa: E402
 from sdu_precompute import precompute_example  # noqa: E402
 
@@ -56,6 +59,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", required=True)
     ap.add_argument("--mask-cache", default=None, help="sdu_cache json: use the training K instead of recomputing it")
+    ap.add_argument("--cf", default="query", choices=["query", "response", "facts"])
     args = ap.parse_args()
     ts = [float(t) for t in args.ts.split(",")]
     shift = int(args.right_shift)
@@ -99,6 +103,17 @@ def main():
         copy = shim.answer_copy_mask(ids[None], block[None], kmask[None])[0]
         forget = block & ~copy & ~e["stops"].cuda()
         fpos = forget.nonzero()[:, 0]
+        cfmask = kmask.clone()
+        if args.cf != "query":
+            kfrags = {f for w in sel for f in content_fragments(words[w]["text"])}
+            rpos = block.nonzero()[:, 0]
+            surf = [tok.decode([int(ids[p])]) for p in rpos]
+            for g in group_word_indices(surf):
+                f = content_fragments("".join(surf[j] for j in g))
+                if f and all(x in kfrags for x in f):
+                    cfmask[rpos[content_group_indices(surf, g)]] = True
+        if args.cf == "facts":
+            cfmask[torch.tensor([p for p, g in e["group"].items() if g == "fact"], dtype=torch.long)] = True
 
         gen = torch.Generator().manual_seed(args.seed + e["index"])
         masks, tags = [], []
@@ -113,7 +128,7 @@ def main():
                     masks.append(((torch.rand(len(ids), generator=gen).cuda() < t) & block) | copy), tags.append(k)
         masks = torch.stack(masks)
         noised = torch.where(masks, mask_id, ids)
-        cf = torch.where(kmask, mask_id, noised)
+        cf = torch.where(cfmask, mask_id, noised)
         gold = ids[fpos][None]
         lp_c = gold_logp(model, noised, attn[None], fpos, gold, V, shift, args.bs)
         lp_f = gold_logp(model, cf, attn[None], fpos, gold, V, shift, args.bs)
@@ -130,7 +145,7 @@ def main():
         rec = {"index": e["index"], "question": e["question"], "qtype": e["qtype"],
                "masked_question": " ".join("[MASK]" if j in sel else w["text"] for j, w in enumerate(words)),
                "tokens": [tok.decode([int(ids[p])]) for p in fpos.tolist()],
-               "group": [e["group"][p] for p in fpos.tolist()], "n_copy": int(copy.sum()), "t": stats}
+               "group": [e["group"][p] for p in fpos.tolist()], "n_copy": int(copy.sum()), "n_cf_response": int((cfmask & block).sum()), "t": stats}
         with out.open("a") as f:
             f.write(json.dumps(rec) + "\n")
         print(f"[{i + 1}/{len(ds)}] idx {e['index']} |K|={len(sel)}/{len(words)} forget={len(fpos)} copy={int(copy.sum())} "

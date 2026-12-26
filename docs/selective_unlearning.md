@@ -121,20 +121,28 @@ $$
 s^i_t(v)=\max\!\left(0,\ \log\frac{p^i_{\theta_0,t}(v\mid x,y_t)}{p^i_{\theta_0,t}(v\mid M((x,y_t);\mathcal K))}\right).
 $$
 
-**Suppression target.** For $\beta\ge0$, the target is
+**Suppression strength.** The score grows with the noise level, so the
+suppression strength decreases with $t$. For $\beta_0\ge0$, $\alpha\ge0$ and
+$t_{\min}\in(0,1]$:
+
+$$
+\beta_t=\frac{\beta_0}{\max(t,t_{\min})^{\alpha}}.
+$$
+
+**Suppression target.** The target is
 
 $$
 q^i_{\beta,t}=\arg\min_{q\in\Delta(\mathcal V)}
-\ \beta\,\mathbb E_{v\sim q}\big[s^i_t(v)\big]
+\ \beta_t\,\mathbb E_{v\sim q}\big[s^i_t(v)\big]
 +D_{\mathrm{KL}}\big(q\,\big\|\,p^i_{\theta_0,t}(\cdot\mid M((x,y_t);\mathcal K))\big).
 $$
 
 It has the closed form
 
 $$
-q^i_{\beta,t}(v)=\frac{p^i_{\theta_0,t}(v\mid M((x,y_t);\mathcal K))\,\exp\!\big[-\beta s^i_t(v)\big]}{Z^i_{\beta,t}},
+q^i_{\beta,t}(v)=\frac{p^i_{\theta_0,t}(v\mid M((x,y_t);\mathcal K))\,\exp\!\big[-\beta_t s^i_t(v)\big]}{Z^i_{\beta,t}},
 \qquad
-Z^i_{\beta,t}=\sum_{u\in\mathcal V}p^i_{\theta_0,t}(u\mid M((x,y_t);\mathcal K))\,\exp\!\big[-\beta s^i_t(u)\big].
+Z^i_{\beta,t}=\sum_{u\in\mathcal V}p^i_{\theta_0,t}(u\mid M((x,y_t);\mathcal K))\,\exp\!\big[-\beta_t s^i_t(u)\big].
 $$
 
 **Query-fact target.** At $i\in C_t$, the target is the full-context teacher
@@ -187,7 +195,7 @@ $$
 ## 6. Training procedure
 
 **Require:** frozen $\theta_0$; forget set $\mathcal D_f$; $K$, $R$;
-$\beta$, $\lambda$, $\gamma$, $\epsilon$; learning rate $\eta$; epochs $T$.
+$\beta_0$, $\alpha$, $t_{\min}$, $\lambda$, $\gamma$, $\epsilon$; learning rate $\eta$; epochs $T$.
 
 1. **for** each $(x,y_0)\in\mathcal D_f$ **do**
 2. $\quad$ Sample $S_1,\dots,S_R$, compute $\phi$ and select $\mathcal K$.
@@ -206,5 +214,5 @@ $\beta$, $\lambda$, $\gamma$, $\epsilon$; learning rate $\eta$; epochs $T$.
 15. **end for**
 16. **return** $\theta$
 
-**Hyperparameters.** $\beta=10$, $\lambda=1$, $\gamma=0.2$, $\epsilon=10^{-3}$, $K=25$,
-$R=32$.
+**Hyperparameters.** $\beta_0=1$, $\alpha=3$, $t_{\min}=0.1$, $\lambda=1$, $\gamma=0.2$,
+$\epsilon=10^{-3}$, $K=25$, $R=32$.

@@ -38,8 +38,9 @@ PASSES = 32
 
 
 class Shim(DiffusionSDU):
-    def __init__(self, tok, model, beta, query_fact_weight, preservation_weight):
-        self.processing_class, self.ref_model, self.beta = tok, model, beta
+    def __init__(self, tok, model, beta, beta_power, beta_t_min, query_fact_weight, preservation_weight):
+        self.processing_class, self.ref_model = tok, model
+        self.beta, self.beta_power, self.beta_t_min = beta, beta_power, beta_t_min
         self.query_fact_weight, self.preservation_weight = query_fact_weight, preservation_weight
         self.mask_id, self.pad_id, self.vocab_size = tok.mask_token_id, tok.pad_token_id, len(tok)
         self.eos_pad_to, self.right_shift_logits = 128, False
@@ -190,6 +191,8 @@ def main():
     ap.add_argument("--run", required=True, help="SDU unlearned model dir (theta_N)")
     ap.add_argument("--k", type=int, required=True, help="MC top-K%% of the run; caches saves/sdu_cache/llada_<set>_topk<K>.json")
     ap.add_argument("--beta", type=float, required=True)
+    ap.add_argument("--beta-power", type=float, required=True, help="0 = constant beta")
+    ap.add_argument("--beta-t-min", type=float, default=0.1)
     ap.add_argument("--query-fact-weight", type=float, required=True)
     ap.add_argument("--preservation-weight", type=float, required=True)
     ap.add_argument("--directions", type=int, default=32, help="minibatch gradient directions")
@@ -210,7 +213,7 @@ def main():
     model, tok = get_model(OmegaConf.create({"model_type": "dlm", "model_args": {
         "pretrained_model_name_or_path": args.teacher, "torch_dtype": "float32"}}))
     model.cuda().eval()
-    shim = Shim(tok, model, args.beta, args.query_fact_weight, args.preservation_weight)
+    shim = Shim(tok, model, args.beta, args.beta_power, args.beta_t_min, args.query_fact_weight, args.preservation_weight)
     collate = DataCollatorForSupervisedDataset(tok, padding_side="right", index="index")
     tmpl = {"apply_chat_template": True, "system_prompt": None}
     data = {k: QADataset({"path": "locuslab/TOFU", "name": v, "split": "train"}, tmpl, tok, max_length=512)

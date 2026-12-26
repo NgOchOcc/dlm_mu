@@ -169,6 +169,12 @@ def parse_args():
         default=None,
         help="Subset of the benchmark's datasets to judge (default: all of them).",
     )
+    parser.add_argument(
+        "--exclude",
+        nargs="+",
+        default=[],
+        help="Directory names under --eval-root to skip, with everything below them.",
+    )
     parser.add_argument("--poll-seconds", type=float, default=60.0)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--once", action="store_true", help="Scan once and exit")
@@ -261,10 +267,12 @@ def inspect_directory(eval_dir, datasets):
     return entries_by_dataset or None
 
 
-def discover_ready(eval_root, datasets):
+def discover_ready(eval_root, datasets, exclude):
     ready = []
     for eval_file in sorted(eval_root.rglob(EVAL_NAME)):
         eval_dir = eval_file.parent
+        if set(eval_dir.relative_to(eval_root).parts) & set(exclude):
+            continue
         entries_by_dataset = inspect_directory(eval_dir, datasets)
         if entries_by_dataset is not None:
             ready.append((eval_dir, entries_by_dataset))
@@ -452,7 +460,7 @@ def acquire_lock(eval_root):
 
 
 def scan_once(args):
-    ready = discover_ready(args.eval_root, args.datasets)
+    ready = discover_ready(args.eval_root, args.datasets, args.exclude)
     pending = [
         item
         for item in ready

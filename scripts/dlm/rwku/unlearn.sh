@@ -114,7 +114,7 @@ run_one() {
         exp=unlearn/rwku/dlm_sdu
         local cache; cache=$(sdu_cache_for "$subject")
         extra+=("trainer.method_args.mask_cache_path=${cache}"
-                "trainer.method_args.beta=${SDU_BETA:-10.0}"
+                "trainer.method_args.beta=${SDU_BETA:-1.0}"
                 "trainer.method_args.query_fact_weight=${SDU_QUERY_FACT_WEIGHT:-1.0}"
                 "trainer.method_args.preservation_weight=${SDU_PRESERVATION_WEIGHT:-0.2}")
     fi

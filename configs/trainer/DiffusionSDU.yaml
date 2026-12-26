@@ -7,11 +7,17 @@ method_args:
   # scripts/dlm/sdu_precompute.py (must cover this split with this base
   # checkpoint before training).
   mask_cache_path: ???
-  # Suppression strength: q propto p_cf * exp(-beta * score). beta=0 reduces the
-  # forget target to the fact-ablated teacher.
-  beta: 10.0
+  # Suppression strength: q propto p_cf * exp(-beta_t * score), beta_t = beta / max(t, beta_t_min)**beta_power
+  # with t the mask probability. beta=0 reduces the forget target to the fact-ablated teacher.
+  beta: 1.0
+  beta_power: 3.0
+  beta_t_min: 0.1
   # query_fact_loss: full-query teacher KL at copied-subject positions and the
   # EOS pad and terminator. The forget and query-fact reductions are normalized separately.
   query_fact_weight: 1.0
   # preservation_loss: teacher KL under the fact-ablated query at forget positions (0 = off).
   preservation_weight: 0.2
+  # preservation context also hides each answer token w.p. preservation_mask_prob, and the answer-fact
+  # tokens of fact_cache_path (scripts/dlm/sdu_fact_cache.py) when set
+  preservation_mask_prob: 0.0
+  fact_cache_path: null

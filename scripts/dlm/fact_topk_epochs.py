@@ -101,7 +101,7 @@ def teacher_state(model, shim, p, mask_id, V):
 
 @torch.no_grad()
 def target(shim, st):
-    return shim.position_targets(st["lp"][0].cuda(), st["lp"][1].cuda(), st["forget"].cuda())[1].cpu()
+    return shim.position_targets(st["lp"][0].cuda(), st["lp"][1].cuda(), st["forget"].cuda(), shim.beta)[1].cpu()
 
 
 def plot_pair(info, results, names, tok, path, q=None):

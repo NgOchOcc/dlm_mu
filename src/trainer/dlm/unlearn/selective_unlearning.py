@@ -5,7 +5,9 @@ original query and once with entity-bearing query tokens masked (the
 counterfactual)::
 
     score(v) = max(0, log p_cond(v) - log p_cf(v))
-    q*(v) propto p_cf(v) * exp(-beta * score(v))
+    q*(v) propto p_cf(v) * exp(-beta_t * score(v)),  beta_t = beta / max(t, t_min)**beta_power
+
+with t the mask probability of the sampled state.
 
 Losses: forget = KL(q* || p_theta) at every answer position except subject words
 copied from the query (and the EOS pad and terminator); query_fact = KL(p_cond ||
@@ -150,11 +152,15 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         "wars",
     }
 
-    def __init__(self, beta=10.0, query_fact_weight=1.0, preservation_weight=0.2, *args, **kwargs):
+    def __init__(self, beta=1.0, beta_power=3.0, beta_t_min=0.1, query_fact_weight=1.0, preservation_weight=0.2,
+                 preservation_mask_prob=0.0, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.beta = float(beta)
+        self.beta_power = float(beta_power)
+        self.beta_t_min = float(beta_t_min)
         self.query_fact_weight = float(query_fact_weight)
         self.preservation_weight = float(preservation_weight)
+        self.preservation_mask_prob = float(preservation_mask_prob)
         self.mask_id = self.processing_class.mask_token_id
         self.pad_id = self.processing_class.pad_token_id
         self.vocab_size = len(self.processing_class)
@@ -234,21 +240,21 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         return self._log_probs(logits)
 
     @torch.no_grad()
-    def selective_target(self, log_p_cond, log_p_cf):
-        """Build the normalized entity-counterfactual target distribution."""
+    def selective_target(self, log_p_cond, log_p_cf, beta):
+        """Build the normalized entity-counterfactual target distribution; beta is a scalar or one value per position."""
         log_p_cond, log_p_cf = log_p_cond.float(), log_p_cf.float()
         score = (log_p_cond - log_p_cf).clamp_min(0.0)
-        log_q = F.log_softmax(log_p_cf - self.beta * score, dim=-1)
+        log_q = F.log_softmax(log_p_cf - torch.as_tensor(beta, device=score.device).reshape(-1, 1) * score, dim=-1)
         return log_q.detach(), log_q.exp().detach()
 
     @torch.no_grad()
-    def position_targets(self, log_p_cond, log_p_cf, forget_positions):
+    def position_targets(self, log_p_cond, log_p_cf, forget_positions, beta):
         """Route forget positions to q* and all other positions to p_cond."""
         if log_p_cond.shape != log_p_cf.shape:
             raise ValueError("conditional and counterfactual distributions must align")
         if forget_positions.shape != log_p_cond.shape[:-1]:
             raise ValueError("forget_positions must contain one flag per position")
-        log_q_selective, q_selective = self.selective_target(log_p_cond, log_p_cf)
+        log_q_selective, q_selective = self.selective_target(log_p_cond, log_p_cf, beta)
         forget_positions = forget_positions.unsqueeze(-1)
         log_q = torch.where(forget_positions, log_q_selective, log_p_cond.float())
         q = torch.where(forget_positions, q_selective, log_p_cond.float().exp())
@@ -302,7 +308,15 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
             "ordinary_mask": ordinary_mask,
             "effective_mask": effective_mask,
             "noised_input_ids": noised_input_ids,
+            "mask_probability": mask_probability,
         }
+
+    def preservation_hide(self, state):
+        """Extra answer positions hidden in the preservation context: each w.p. preservation_mask_prob."""
+        if not self.preservation_mask_prob:
+            return None
+        answer_mask = state["answer_mask"]
+        return (torch.rand(answer_mask.shape, device=answer_mask.device) < self.preservation_mask_prob) & answer_mask
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
         state           = self.sample_selective_state(model, inputs["forget"])
@@ -316,7 +330,8 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
             log_p_cond       = self.teacher_log_probs(noised, attention_mask, masked)
             log_p_cf         = self.teacher_log_probs(counterfactual, attention_mask, masked)
             forget_positions = state["answer_forget_mask"][masked]
-            log_q, q         = self.position_targets(log_p_cond, log_p_cf, forget_positions)
+            beta             = self.beta / state["mask_probability"][masked].clamp_min(self.beta_t_min) ** self.beta_power
+            log_q, q         = self.position_targets(log_p_cond, log_p_cf, forget_positions, beta)
 
         masked_kl       = (q * (log_q - log_p_student)).sum(-1)
         per_token       = state["logits"][..., 0].float() * 0.0
@@ -327,10 +342,15 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         query_fact_loss = self._reduce(per_token, query_fact_mask, torch.ones_like(per_token))
         loss            = forget_loss + self.query_fact_weight * query_fact_loss
         if self.preservation_weight:
-            # KL(p_theta0(.|cf) || p_theta(.|cf)) at forget positions
+            # KL(p_theta0(.|cf) || p_theta(.|cf)) at forget positions; cf may hide extra answer positions
+            hide = self.preservation_hide(state)
+            log_p_pres = log_p_cf
+            if hide is not None:
+                counterfactual = torch.where(hide, self.mask_id, counterfactual)
+                log_p_pres = self.teacher_log_probs(counterfactual, attention_mask, masked)
             cf_outputs        = self._postprocess_outputs(model(input_ids=counterfactual, attention_mask=attention_mask))
             log_p_cf_student  = self._log_probs(cf_outputs.logits[masked])
-            cf_kl             = (log_p_cf.exp() * (log_p_cf - log_p_cf_student)).sum(-1)
+            cf_kl             = (log_p_pres.exp() * (log_p_pres - log_p_cf_student)).sum(-1)
             cf_per_token      = torch.zeros_like(per_token).masked_scatter(masked, cf_kl)
             preservation_loss = self._reduce(cf_per_token, forget_mask, torch.ones_like(per_token))
             loss              = loss + self.preservation_weight * preservation_loss

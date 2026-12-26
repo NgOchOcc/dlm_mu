@@ -179,7 +179,7 @@ run_unlearn() {
     if [[ "$trainer" == DiffusionSDU ]]; then
         exp="unlearn/muse/dlm_sdu"
         extra+=("trainer.method_args.mask_cache_path=${cache}"
-                "trainer.method_args.beta=${SDU_BETA:-10.0}"
+                "trainer.method_args.beta=${SDU_BETA:-1.0}"
                 "trainer.method_args.query_fact_weight=${SDU_QUERY_FACT_WEIGHT:-1.0}"
                 "trainer.method_args.preservation_weight=${SDU_PRESERVATION_WEIGHT:-0.2}")
     fi
