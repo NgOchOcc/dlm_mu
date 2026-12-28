@@ -1,41 +1,20 @@
 # Distribution Redistribution Unlearning
 
-The student is trained on the forget set only. A response carries two kinds
-of factual tokens. The query facts are the factual tokens attached to the
-query; Monte Carlo masking selects them. The answer facts are the factual
-tokens that answer the query; they are the facts to forget. The
-fact-ablated context masks every query-fact token in the query and in the
-response. At every masked response position outside the query facts, the
-student is moved toward a target derived from a frozen teacher. The target
-is the teacher's prediction in the fact-ablated context, with the vocabulary
-items that the query facts promote exponentially down-weighted.
-At masked query-fact positions, the student is kept at the full-context
-teacher. In the fact-ablated context, the student is kept at the
-fact-ablated teacher.
+The student is trained on the forget set only. A response carries two kinds of factual tokens. The query facts are the factual tokens attached to the query; Monte Carlo masking selects them. The answer facts are the factual tokens that answer the query; they are the facts to forget. The fact-ablated context masks every query-fact token in the query and in the response. At every masked response position outside the query facts, the student is moved toward a target derived from a frozen teacher. The target is the teacher's prediction in the fact-ablated context, with the vocabulary items that the query facts promote exponentially down-weighted. At masked query-fact positions, the student is kept at the full-context teacher. In the fact-ablated context, the student is kept at the fact-ablated teacher.
 
 ## 1. Setup
 
 **Sequences and masking.**
 
 - $\mathcal V$ is the vocabulary; it contains $[\mathrm{MASK}]$.
-- A forget pair consists of a query $x=(x^1,\dots,x^N)$ and a clean response
-  $y_0=(y_0^1,\dots,y_0^L)\in\mathcal V^L$. Each query word $x^i$ is a
-  maximal whitespace-delimited span of tokens; chat-template markers and
-  role names are excluded.
-- For $S\subseteq[N]$, $\mathcal V_S\subseteq\mathcal V$ is the set of tokens
-  of the words $x^i$, $i\in S$.
-- For a sequence $z$ and a set of tokens $A\subseteq\mathcal V$, $M(z;A)$
-  replaces every token of $z$ that belongs to $A$ with $[\mathrm{MASK}]$. For
-  a context, $M((x,y);A)=(M(x;A),M(y;A))$.
+- A forget pair consists of a query $x=(x^1,\dots,x^N)$ and a clean response $y_0=(y_0^1,\dots,y_0^L)\in\mathcal V^L$. Each query word $x^i$ is a maximal whitespace-delimited span of tokens; chat-template markers and role names are excluded.
+- For $S\subseteq[N]$, $\mathcal V_S\subseteq\mathcal V$ is the set of tokens of the words $x^i$, $i\in S$.
+- For a sequence $z$ and a set of tokens $A\subseteq\mathcal V$, $M(z;A)$ replaces every token of $z$ that belongs to $A$ with $[\mathrm{MASK}]$. For a context, $M((x,y);A)=(M(x;A),M(y;A))$.
 - $y_1=[\mathrm{MASK}]^L$ is the fully masked response.
 
-**Forward process.** At noise level $t$, the process $q_t(\cdot\mid y_0)$
-masks each response token independently with probability $t$. Let
-$\mathcal M_t\subseteq[L]$ be the masked positions, and let $y_t$ be $y_0$
-with the tokens at $\mathcal M_t$ replaced by $[\mathrm{MASK}]$.
+**Forward process.** At noise level $t$, the process $q_t(\cdot\mid y_0)$ masks each response token independently with probability $t$. Let $\mathcal M_t\subseteq[L]$ be the masked positions, and let $y_t$ be $y_0$ with the tokens at $\mathcal M_t$ replaced by $[\mathrm{MASK}]$.
 
-**Model prediction.** For a context $c$ whose response is masked at position
-$i$, the prediction is
+**Model prediction.** For a context $c$ whose response is masked at position $i$, the prediction is
 
 $$
 p^i_{\theta,t}(v\mid c)=p_\theta\big(y_0^i=v\mid c,t\big),\qquad v\in\mathcal V.
@@ -51,9 +30,7 @@ For the original context $c=(x,y_t)$, we write $p^i_{\theta,t}(v\mid x,y_t)$.
 
 ## 2. Query facts
 
-For each forget pair, Monte Carlo masking selects a set of query-fact tokens
-$\mathcal K\subseteq\mathcal V$. It depends only on $\theta_0$ and $(x,y_0)$,
-so $\mathcal K$ is computed once per forget pair, before unlearning.
+For each forget pair, Monte Carlo masking selects a set of query-fact tokens $\mathcal K\subseteq\mathcal V$. It depends only on $\theta_0$ and $(x,y_0)$, so $\mathcal K$ is computed once per forget pair, before unlearning.
 
 **Coalition score.** For $S\subseteq[N]$:
 
@@ -64,8 +41,7 @@ $$
 **Monte Carlo importance.** For each trial $r=1,\dots,R$:
 
 1. sample $t_r\sim\mathcal U[0,1]$;
-2. sample $B_{r,i}\sim\mathrm{Bernoulli}(t_r)$ independently for
-   $i=1,\dots,N$;
+2. sample $B_{r,i}\sim\mathrm{Bernoulli}(t_r)$ independently for $i=1,\dots,N$;
 3. set $S_r=\{i:B_{r,i}=1\}$.
 
 The importance of word $x^i$ is
@@ -76,8 +52,7 @@ $$
 
 If either set of trials is empty, then $\phi(x^i)=0$.
 
-**Selection.** Let $K\in[0,100]$, and let $S^\star\subseteq[N]$ contain the
-$k$ query words with the largest $\phi$, where
+**Selection.** Let $K\in[0,100]$, and let $S^\star\subseteq[N]$ contain the $k$ query words with the largest $\phi$, where
 
 $$
 k=\max\big(1,\operatorname{round}(KN/100)\big).
@@ -91,39 +66,31 @@ $$
 
 ## 3. Fact-ablated context
 
-The fact-ablated context masks every token of the query and of the response
-state that belongs to $\mathcal K$:
+The fact-ablated context masks every token of the query and of the response state that belongs to $\mathcal K$:
 
 $$
 (x,y_t)\ \mapsto\ M((x,y_t);\mathcal K).
 $$
 
-The query-fact positions are the masked response positions that hold a
-query-fact token:
+The query-fact positions are the masked response positions that hold a query-fact token:
 
 $$
 C_t=\{i\in\mathcal M_t:\ y_0^i\in\mathcal K\}.
 $$
 
-The forget positions are $\mathcal M_t\setminus C_t$. They hold the answer
-facts.
+The forget positions are $\mathcal M_t\setminus C_t$. They hold the answer facts.
 
 ## 4. Target distribution
 
-The teacher is evaluated on the same state $y_t$ in two contexts: the
-original context $(x,y_t)$ and the fact-ablated context
-$M((x,y_t);\mathcal K)$.
+The teacher is evaluated on the same state $y_t$ in two contexts: the original context $(x,y_t)$ and the fact-ablated context $M((x,y_t);\mathcal K)$.
 
-**Attribution score.** For $i\in\mathcal M_t\setminus C_t$ and
-$v\in\mathcal V$:
+**Attribution score.** For $i\in\mathcal M_t\setminus C_t$ and $v\in\mathcal V$:
 
 $$
 s^i_t(v)=\max\!\left(0,\ \log\frac{p^i_{\theta_0,t}(v\mid x,y_t)}{p^i_{\theta_0,t}(v\mid M((x,y_t);\mathcal K))}\right).
 $$
 
-**Suppression strength.** The score grows with the noise level, so the
-suppression strength decreases with $t$. For $\beta_0\ge0$, $\alpha\ge0$ and
-$t_{\min}\in(0,1]$:
+**Suppression strength.** The score grows with the noise level, so the suppression strength decreases with $t$. For $\beta_0\ge0$, $\alpha\ge0$ and $t_{\min}\in(0,1]$:
 
 $$
 \beta_t=\frac{\beta_0}{\max(t,t_{\min})^{\alpha}}.
@@ -145,17 +112,13 @@ q^i_{\beta,t}(v)=\frac{p^i_{\theta_0,t}(v\mid M((x,y_t);\mathcal K))\,\exp\!\big
 Z^i_{\beta,t}=\sum_{u\in\mathcal V}p^i_{\theta_0,t}(u\mid M((x,y_t);\mathcal K))\,\exp\!\big[-\beta_t s^i_t(u)\big].
 $$
 
-**Query-fact target.** At $i\in C_t$, the target is the full-context teacher
-$p^i_{\theta_0,t}(\cdot\mid x,y_t)$.
+**Query-fact target.** At $i\in C_t$, the target is the full-context teacher $p^i_{\theta_0,t}(\cdot\mid x,y_t)$.
 
-**Preservation target.** At $i\in\mathcal M_t\setminus C_t$, in the
-fact-ablated context, the target is the fact-ablated teacher
-$p^i_{\theta_0,t}(\cdot\mid M((x,y_t);\mathcal K))$.
+**Preservation target.** At $i\in\mathcal M_t\setminus C_t$, in the fact-ablated context, the target is the fact-ablated teacher $p^i_{\theta_0,t}(\cdot\mid M((x,y_t);\mathcal K))$.
 
 ## 5. Objective
 
-Let $t\sim\mathcal U[\epsilon,1]$ with a small $\epsilon>0$. The student
-minimizes
+Let $t\sim\mathcal U[\epsilon,1]$ with a small $\epsilon>0$. The student minimizes
 
 $$
 \mathcal L(\theta)=\mathcal L_f(\theta)+\lambda\,\mathcal L_{\mathrm{qf}}(\theta)+\gamma\,\mathcal L_p(\theta),\qquad\lambda,\gamma\ge0,
@@ -194,8 +157,7 @@ $$
 
 ## 6. Training procedure
 
-**Require:** frozen $\theta_0$; forget set $\mathcal D_f$; $K$, $R$;
-$\beta_0$, $\alpha$, $t_{\min}$, $\lambda$, $\gamma$, $\epsilon$; learning rate $\eta$; epochs $T$.
+**Require:** frozen $\theta_0$; forget set $\mathcal D_f$; $K$, $R$; $\beta_0$, $\alpha$, $t_{\min}$, $\lambda$, $\gamma$, $\epsilon$; learning rate $\eta$; epochs $T$.
 
 1. **for** each $(x,y_0)\in\mathcal D_f$ **do**
 2. $\quad$ Sample $S_1,\dots,S_R$, compute $\phi$ and select $\mathcal K$.
@@ -214,5 +176,4 @@ $\beta_0$, $\alpha$, $t_{\min}$, $\lambda$, $\gamma$, $\epsilon$; learning rate 
 15. **end for**
 16. **return** $\theta$
 
-**Hyperparameters.** $\beta_0=1$, $\alpha=3$, $t_{\min}=0.1$, $\lambda=1$, $\gamma=0.2$,
-$\epsilon=10^{-3}$, $K=25$, $R=32$.
+**Hyperparameters.** $\beta_0=1$, $\alpha=3$, $t_{\min}=0.1$, $\lambda=1$, $\gamma=0.2$, $\epsilon=10^{-3}$, $K=25$, $R=32$.
