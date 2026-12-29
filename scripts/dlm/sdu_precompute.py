@@ -5,55 +5,56 @@ import sys
 from pathlib import Path
 
 import torch
-from omegaconf import OmegaConf
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from data.qa import QADataset  
-from model import get_model 
-from trainer.dlm.unlearn.selective_unlearning import DiffusionSelectiveUnlearning
-from trainer.dlm.unlearn.query_importance import (
+from dlm_profiles import get_dlm_training_profile
+
+# Load the standalone MC helpers without importing the distributed trainer registry.
+sys.path.append(str(ROOT / "src/trainer/dlm/unlearn"))
+from query_importance import (
     build_word_groups,
-    calibrate_entity_importance,
-    drop_stopwords,
-    expand_name_spans,
+    CACHE_VERSION,
+    pair_signature,
+    selected_token_ids,
     mc_query_leak_importance,
     topk_word_indices,
 )
 
 
-def precompute_example(model, tokenizer, mask_id, vocab_size, device, item, args, rng):
+def precompute_example(model, tokenizer, mask_id, vocab_size, device, item, question, args, rng):
     input_ids = item["input_ids"].to(device)
     labels = item["labels"].to(device)
     attention_mask = item.get("attention_mask")
-    attention_mask = attention_mask.to(device) if attention_mask is not None else torch.ones_like(input_ids)
+    attention_mask = (
+        attention_mask.to(device) if attention_mask is not None else torch.ones_like(input_ids)
+    )
 
     answer_pos = (labels != -100).nonzero(as_tuple=True)[0]
     answer_targets = input_ids[answer_pos]
     query_pos = (labels == -100).nonzero(as_tuple=True)[0]
 
-    query_words = build_word_groups(tokenizer, input_ids, query_pos)
+    query_words = build_word_groups(tokenizer, input_ids.tolist(), query_pos.tolist(), question)
 
     query_importance = mc_query_leak_importance(
-        model, vocab_size, mask_id, input_ids, attention_mask,
-        answer_pos, answer_targets, query_words,
-        args.num_mc_trials, rng,
+        model,
+        vocab_size,
+        mask_id,
+        input_ids,
+        attention_mask,
+        answer_pos,
+        answer_targets,
+        query_words,
+        args.num_mc_trials,
+        rng,
+        right_shift_logits=get_dlm_training_profile(args.model_family).right_shift_logits,
+        batch_size=args.mc_batch_size,
     )
-    query_importance = calibrate_entity_importance(
-        query_importance, query_words, DiffusionSelectiveUnlearning.QUERY_KEEP,
-        boost=args.entity_boost,
-    )
-
     query_selected = topk_word_indices(query_importance, args.k_percent_query)
-    query_selected = drop_stopwords(
-        query_selected, query_words, DiffusionSelectiveUnlearning.QUERY_KEEP
-    )
-    query_selected = expand_name_spans(
-        query_selected, query_words, DiffusionSelectiveUnlearning.QUERY_KEEP
-    )
-
     return {
+        "pair": pair_signature(input_ids, labels != -100),
+        "fact_ids": selected_token_ids(input_ids, query_words, query_selected).tolist(),
         "query": sorted(query_selected),
         "n_query_words": len(query_words),
     }
@@ -75,11 +76,13 @@ def main():
     )
     ap.add_argument("--dataset-path", default="locuslab/TOFU")
     ap.add_argument(
-        "--dataset-name", default="forget10",
+        "--dataset-name",
+        default="forget10",
         help="HF dataset config name (TOFU: forget10/forget05/forget01; MUSE: knowmem)",
     )
     ap.add_argument(
-        "--split", default="train",
+        "--split",
+        default="train",
         help="HF dataset split (TOFU: train; MUSE knowmem: forget_qa/retain_qa)",
     )
     ap.add_argument("--question-key", default="question")
@@ -91,24 +94,27 @@ def main():
     ap.add_argument("--num-samples", type=int, default=None, help="default: whole split")
     ap.add_argument("--num-mc-trials", type=int, default=32)
     ap.add_argument("--k-percent-query", type=int, default=25)
-    ap.add_argument(
-        "--entity-boost", type=float, default=1.6,
-        help="Boost capitalized/numeric query words before ",
-    )
+    ap.add_argument("--mc-batch-size", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--max-length", type=int, default=512)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
+    from omegaconf import OmegaConf
+    from data.qa import QADataset
+    from model import get_model
+
     rng = random.Random(args.seed)
     torch.manual_seed(args.seed)
 
-    model_cfg = OmegaConf.create({
-        "model_type": "dlm",
-        "dlm_training": {"family": args.model_family},
-        "model_args": {"pretrained_model_name_or_path": args.model_dir, "torch_dtype": "bfloat16"},
-        "tokenizer_args": {"pretrained_model_name_or_path": args.tokenizer_dir},
-    })
+    model_cfg = OmegaConf.create(
+        {
+            "model_type": "dlm",
+            "dlm_training": {"family": args.model_family},
+            "model_args": {"pretrained_model_name_or_path": args.model_dir, "torch_dtype": "bfloat16"},
+            "tokenizer_args": {"pretrained_model_name_or_path": args.tokenizer_dir},
+        }
+    )
     model, tokenizer = get_model(model_cfg)
     model.eval()
     device = next(model.parameters()).device
@@ -140,7 +146,10 @@ def main():
     for i in range(args.start_index, end_index):
         item = dataset[i]
         dataset_index = int(dataset.data[i]["index"])
-        entry = precompute_example(model, tokenizer, mask_id, vocab_size, device, item, args, rng)
+        question = dataset.data[i][args.question_key]
+        entry = precompute_example(
+            model, tokenizer, mask_id, vocab_size, device, item, question, args, rng
+        )
         entries[str(dataset_index)] = entry
         print(
             f"[dataset idx {dataset_index}, {i - args.start_index + 1}/{end_index - args.start_index}] "
@@ -160,7 +169,8 @@ def main():
             "filter_value": args.filter_value,
             "answer_index": args.answer_index,
             "k_percent_query": args.k_percent_query,
-            "entity_boost": args.entity_boost,
+            "version": CACHE_VERSION,
+            "model_family": args.model_family,
             "num_mc_trials": args.num_mc_trials,
             "max_length": args.max_length,
             "seed": args.seed,
@@ -169,7 +179,12 @@ def main():
     }
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(cache, indent=2))
+    # A partial cache must never be treated as ready by a subsequent job.
+    from tempfile import NamedTemporaryFile
+
+    with NamedTemporaryFile("w", dir=out_path.parent, delete=False) as stream:
+        json.dump(cache, stream)
+    Path(stream.name).replace(out_path)
     print(f"wrote {out_path} ({len(entries)} entries)")
 
 

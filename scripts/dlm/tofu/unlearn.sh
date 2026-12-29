@@ -35,7 +35,7 @@ for index in "${!splits[@]}"; do
             extra_args+=("~data.retain")
         fi
         tofu_unlearn "$method" "$task" "$FORGET" "$RETAIN" "$HOLDOUT" "$epochs" \
-            "${METHOD_ARGS[@]}" "paths.output_dir=${OUTPUT_ROOT}/unlearn/${task}" "${extra_args[@]}"
+            ${METHOD_ARGS[@]+"${METHOD_ARGS[@]}"} "paths.output_dir=${OUTPUT_ROOT}/unlearn/${task}" ${extra_args[@]+"${extra_args[@]}"}
         flag_on "${NO_EVAL:-}" || tofu_eval \
             "${OUTPUT_ROOT}/unlearn/${task}" "$task" "$FORGET" \
             "paths.output_dir=${OUTPUT_ROOT}/eval/${task}"
