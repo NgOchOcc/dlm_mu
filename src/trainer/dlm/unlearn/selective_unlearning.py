@@ -79,7 +79,6 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
     """Selective unlearning: forget, query-fact and preservation losses."""
 
     # Words which may be capitalized without identifying the forget entity.
-    # This mirrors the entity-token heuristic used by the ADU branch.
     _QUERY_KEEP = {
         "what",
         "who",
