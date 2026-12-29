@@ -52,13 +52,23 @@ $$
 
 If either set of trials is empty, then $\phi(x^i)=0$.
 
-**Selection.** Let $K\in[0,100]$, and let $S^\star\subseteq[N]$ contain the $k$ query words with the largest $\phi$, where
+**Monte Carlo baseline (`mc`).** Let $K\in[0,100]$, and let $S^\star\subseteq[N]$ contain the $k$ query words with the largest $\phi$, where
 
 $$
 k=\max\big(1,\operatorname{round}(KN/100)\big).
 $$
 
-The query-fact set is
+**Hybrid selection (`hybrid`, default).** Use the same Monte Carlo estimates and $k$. Exclude words consisting only of punctuation or entries in the English stopword list in `query_importance.py`. Rank the remaining words by
+
+$$
+\tilde\phi_i=\phi_i+0.6\,(\max_j\phi_j-\min_j\phi_j)\,\mathbf 1\{x^i\text{ is a name candidate or contains a digit}\}.
+$$
+
+A name candidate starts with a capital letter after stripping punctuation and has at least two English letters. Take up to $k$ eligible words, breaking ties in query order. Extend each selected name to include adjacent name candidates on both sides. This can select more than $k$ words. If no eligible word remains, use the original Monte Carlo top $k$. The heuristic changes only the selection of $S^\star$.
+
+The TOFU launchers use hybrid selection by default. Set `SDU_SELECTION=mc` to reproduce the original baseline. Each mode uses separate cache and output paths.
+
+For either selection rule, the query-fact set is
 
 $$
 \mathcal K=\mathcal V_{S^\star}.

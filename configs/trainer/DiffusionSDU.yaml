@@ -6,6 +6,7 @@ handler: DiffusionSDU
 method_args:
   # Produced once per teacher and forget split by scripts/dlm/sdu_precompute.py.
   mask_cache_path: ???
+  selection: hybrid
   teacher_path: ${model.model_args.pretrained_model_name_or_path}
   beta: 1.0
   beta_power: 3.0

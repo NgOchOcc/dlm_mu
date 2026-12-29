@@ -19,7 +19,8 @@ from query_importance import (
     pair_signature,
     selected_token_ids,
     mc_query_leak_importance,
-    topk_word_indices,
+    select_query_words,
+    ENTITY_BOOST,
 )
 
 
@@ -51,7 +52,7 @@ def precompute_example(model, tokenizer, mask_id, vocab_size, device, item, ques
         right_shift_logits=get_dlm_training_profile(args.model_family).right_shift_logits,
         batch_size=args.mc_batch_size,
     )
-    query_selected = topk_word_indices(query_importance, args.k_percent_query)
+    query_selected = select_query_words(query_importance, query_words, args.k_percent_query, args.selection)
     return {
         "pair": pair_signature(input_ids, labels != -100),
         "fact_ids": selected_token_ids(input_ids, query_words, query_selected).tolist(),
@@ -93,6 +94,7 @@ def main():
     ap.add_argument("--start-index", type=int, default=0)
     ap.add_argument("--num-samples", type=int, default=None, help="default: whole split")
     ap.add_argument("--num-mc-trials", type=int, default=32)
+    ap.add_argument("--selection", choices=("hybrid", "mc"), default="hybrid")
     ap.add_argument("--k-percent-query", type=int, default=25)
     ap.add_argument("--mc-batch-size", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)
@@ -170,6 +172,8 @@ def main():
             "answer_index": args.answer_index,
             "k_percent_query": args.k_percent_query,
             "version": CACHE_VERSION,
+            "selection": args.selection,
+            "entity_boost": ENTITY_BOOST if args.selection == "hybrid" else None,
             "model_family": args.model_family,
             "num_mc_trials": args.num_mc_trials,
             "max_length": args.max_length,
