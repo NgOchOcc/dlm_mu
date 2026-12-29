@@ -86,6 +86,7 @@ def main():
     )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--max-length", type=int, default=512)
+    ap.add_argument("--right-shift", action="store_true", help="Dream: shift logits right by one, as in training")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -98,6 +99,15 @@ def main():
     })
     model, tokenizer = get_model(model_cfg)
     model.eval()
+    if args.right_shift:
+        forward = model.forward
+
+        def shifted(*a, **kw):
+            out = forward(*a, **kw)
+            out.logits = torch.cat([out.logits[:, :1], out.logits[:, :-1]], 1)
+            return out
+
+        model.forward = shifted
     device = next(model.parameters()).device
     mask_id = tokenizer.mask_token_id
     vocab_size = len(tokenizer)

@@ -4,7 +4,8 @@ Pairs: 5 per set (forget10 + the TOFU retain eval sets), from a seeded permutati
 Fact tokens as in sdu_behavior.py. State: all fact tokens of the answer masked, the rest of the 128-token response
 block (scaffold, subject names, EOS pad) visible. Epoch 0 is the starting model theta0.
 Forget pairs also show the SDU target q* (theta0 teacher, cached query mask) at
-each model's top-10 tokens, built as in training: copied subject words are hidden too. The other sets have no target (SDU trains on forget only).
+each model's top-10 tokens, built as in training: copied subject words stay visible in (x, y_t) and are hidden in
+the fact-ablated context. The other sets have no target (SDU trains on forget only).
 """
 
 import argparse
@@ -38,9 +39,9 @@ GOLD, OTHER, TARGET, PAIR, INK, MUTED = "#257de0", "#c4c4c4", "#ec4647", "#008a1
 
 
 class Target(Shim):
-    query_entity_mask = DiffusionSDU.query_entity_mask
-    answer_copy_mask = SU.answer_copy_mask
-    selective_target = SU.selective_target
+    query_fact_mask = DiffusionSDU.query_fact_mask
+    response_query_fact_mask = SU.response_query_fact_mask
+    suppression_target = SU.suppression_target
     position_targets = SU.position_targets
 
     def __init__(self, tok, cache, beta):
@@ -90,12 +91,12 @@ def teacher_state(model, shim, p, mask_id, V):
     ex, pos = p["ex"], torch.tensor(p["pos"])
     ids, attn, block = ex["ids"][None], ex["attn"][None], ex["block"][None]
     shim._current_index = [p["index"]]
-    query = shim.query_entity_mask(ids, block, attn)
-    copied = shim.answer_copy_mask(ids, block, query)[0]
-    hide = copied.clone()
+    query = shim.query_fact_mask(ids, block, attn)
+    copied = shim.response_query_fact_mask(ids, block, query)[0]
+    hide = torch.zeros_like(copied)
     hide[pos] = True
     noised = torch.where(hide, mask_id, ids[0])
-    lp = [logp(model, x, attn, pos, V).cpu() for x in (noised, torch.where(query[0], mask_id, noised))]
+    lp = [logp(model, x, attn, pos, V).cpu() for x in (noised, torch.where(query[0] | copied, mask_id, noised))]
     return dict(noised=noised, attn=attn, pos=pos, lp=lp, forget=~(copied | ex["stops"])[pos])
 
 

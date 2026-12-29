@@ -79,13 +79,13 @@ def main():
     params = dict(model.named_parameters())
     shim = SimpleNamespace(processing_class=tokenizer, pad_id=tokenizer.pad_token_id,
                            _QUERY_KEEP=DiffusionSelectiveUnlearning._QUERY_KEEP)
-    shim.prompt_mask = lambda ids, answer, attn: DiffusionSelectiveUnlearning.prompt_mask(shim, ids, answer, attn)
+    shim.query_mask = lambda ids, answer, attn: DiffusionSelectiveUnlearning.query_mask(shim, ids, answer, attn)
     gen = torch.Generator().manual_seed(1)
     training, targets, training_rows = [], [], []
     with torch.no_grad():
         for example in training_examples:
             ids, attn, block = example["ids"], example["attn"], example["mask"]
-            query_mask = DiffusionSelectiveUnlearning.query_entity_mask(shim, ids[None], block[None], attn[None])[0]
+            query_mask = DiffusionSelectiveUnlearning.query_fact_mask(shim, ids[None], block[None], attn[None])[0]
             for draw in range(2):
                 t = float(torch.rand((), generator=gen))
                 mask = (torch.rand(len(ids), generator=gen) < t) & block

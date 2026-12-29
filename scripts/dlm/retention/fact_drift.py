@@ -60,12 +60,12 @@ def main():
     states, vocab = [s for s in data["states"] if s["domain"] in args.domains], data["vocab_size"]
     model, tok = load_model(TEACHER, "float32")
     shim = SimpleNamespace(processing_class=tok, pad_id=tok.pad_token_id, _QUERY_KEEP=DSU._QUERY_KEEP)
-    shim.prompt_mask = lambda ids, answer, attn: DSU.prompt_mask(shim, ids, answer, attn)
+    shim.query_mask = lambda ids, answer, attn: DSU.query_mask(shim, ids, answer, attn)
     cf_states, n_query = [], []
     for s in states:
         block = torch.zeros_like(s["mask"])
         block[-BLOCK:] = True
-        q = DSU.query_entity_mask(shim, s["ids"][None], block[None], s["attn"][None])[0]
+        q = DSU.query_fact_mask(shim, s["ids"][None], block[None], s["attn"][None])[0]
         cf_states.append({**s, "noised": torch.where(q, tok.mask_token_id, s["noised"])})
         n_query.append(int(q.sum()))
 

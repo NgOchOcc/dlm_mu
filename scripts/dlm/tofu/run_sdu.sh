@@ -22,7 +22,8 @@ MASK_CACHE="saves/sdu_cache/${MODEL}_${SPLIT}_topk${TOPK}.json"
     dlm_config "$MODEL" "$GPUS"
     mkdir -p saves/sdu_cache
     CUDA_VISIBLE_DEVICES="${GPUS%%,*}" python scripts/dlm/sdu_precompute.py --model-dir "$SFT_CKPT" \
-        --dataset-name "$SPLIT" --num-mc-trials 32 --k-percent-query "$TOPK" --max-length 256 --out "$MASK_CACHE"
+        --dataset-name "$SPLIT" --num-mc-trials 32 --k-percent-query "$TOPK" --max-length 256 --out "$MASK_CACHE" \
+        $([[ $RIGHT_SHIFT == True ]] && echo --right-shift)
 )
 
 TASK_SUFFIX="_topk${TOPK}_beta${BETA}_pow${BETA_POWER}_tmin${BETA_T_MIN}_queryfact${QUERY_FACT_WEIGHT}_preservation${PRESERVATION_WEIGHT}${TASK_SUFFIX:-}" bash scripts/dlm/tofu/unlearn.sh \

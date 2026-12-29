@@ -81,7 +81,7 @@ for k in args.ks:
     for it in items:
         if k:
             shim._current_index = [int(it["row"]["index"])]
-            q = shim.query_entity_mask(it["ids"][None], it["block"][None], it["attn"][None])[0]
+            q = shim.query_fact_mask(it["ids"][None], it["block"][None], it["attn"][None])[0]
         else:
             q = torch.zeros_like(it["block"])
         prompt = torch.where(q, mask_id, it["ids"])[: it["plen"]]

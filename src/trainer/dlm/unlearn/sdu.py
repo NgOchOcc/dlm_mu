@@ -1,7 +1,7 @@
 """Selective unlearning with offline Monte Carlo query mask selection (SDU).
 
 ``DiffusionSDU`` behaves exactly like ``DiffusionSelectiveUnlearning`` — same
-query/answer masking roles, same counterfactual-teacher construction, same
+query/response masking roles, same fact-ablated teacher construction, same
 forget/query-fact/preservation losses — but on the query side it replaces the
 hand-written ``is_entity_surface`` heuristic with a fixed selection computed
 offline (``scripts/dlm/sdu_precompute.py``) via Monte Carlo occlusion
@@ -56,19 +56,19 @@ class DiffusionSDU(DiffusionSelectiveUnlearning):
         hide = super().preservation_hide(state)
         if self._fact_cache is None:
             return hide
-        answer_mask = state["answer_mask"]
-        facts = torch.zeros_like(answer_mask)
-        for batch_index in range(answer_mask.shape[0]):
-            answer = answer_mask[batch_index].nonzero(as_tuple=True)[0]
-            offsets = [o for o in self._fact_cache[int(self._current_index[batch_index])] if o < answer.numel()]
-            facts[batch_index, answer[offsets]] = True
+        response_mask = state["response_mask"]
+        facts = torch.zeros_like(response_mask)
+        for batch_index in range(response_mask.shape[0]):
+            response = response_mask[batch_index].nonzero(as_tuple=True)[0]
+            offsets = [o for o in self._fact_cache[int(self._current_index[batch_index])] if o < response.numel()]
+            facts[batch_index, response[offsets]] = True
         return facts if hide is None else hide | facts
 
-    def query_entity_mask(self, input_ids, answer_mask, attention_mask):
-        """Query positions selected offline as leaking the memorized answer."""
+    def query_fact_mask(self, input_ids, response_mask, attention_mask):
+        """Query-fact positions K in the query: the MC top-K% words of the offline cache."""
         tokenizer = self.processing_class
-        prompt_mask = self.prompt_mask(input_ids, answer_mask, attention_mask)
-        entity_mask = torch.zeros_like(prompt_mask)
+        query_mask = self.query_mask(input_ids, response_mask, attention_mask)
+        query_fact_mask = torch.zeros_like(query_mask)
         for batch_index in range(input_ids.shape[0]):
             dataset_index = int(self._current_index[batch_index])
             selected = self._sdu_cache.get(dataset_index)
@@ -80,7 +80,7 @@ class DiffusionSDU(DiffusionSelectiveUnlearning):
                 )
             if not selected:
                 continue
-            positions = prompt_mask[batch_index].nonzero(as_tuple=True)[0]
+            positions = query_mask[batch_index].nonzero(as_tuple=True)[0]
             if positions.numel() == 0:
                 continue
             words = build_word_groups(tokenizer, input_ids[batch_index], positions)
@@ -88,5 +88,5 @@ class DiffusionSDU(DiffusionSelectiveUnlearning):
                 if word_index >= len(words):
                     continue
                 for pos in words[word_index]["positions"]:
-                    entity_mask[batch_index, pos] = True
-        return entity_mask & prompt_mask
+                    query_fact_mask[batch_index, pos] = True
+        return query_fact_mask & query_mask

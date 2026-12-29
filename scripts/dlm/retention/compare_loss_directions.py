@@ -127,7 +127,7 @@ def main():
     vocab_size, beta, step_norm = data["vocab_size"], 10.0, 0.1
     shim = SimpleNamespace(processing_class=tokenizer, pad_id=tokenizer.pad_token_id,
                            _QUERY_KEEP=DiffusionSelectiveUnlearning._QUERY_KEEP)
-    shim.prompt_mask = lambda ids, answer, attn: DiffusionSelectiveUnlearning.prompt_mask(shim, ids, answer, attn)
+    shim.query_mask = lambda ids, answer, attn: DiffusionSelectiveUnlearning.query_mask(shim, ids, answer, attn)
     output = {"meta": {
         "teacher": TEACHER, "states": args.states, "beta": beta, "step_norm": step_norm,
         "methods": METHODS, "seeds": [1, 2, 3], "probe_seed": 0, "widths": WIDTHS, "alphas": ALPHAS,
@@ -154,7 +154,7 @@ def main():
         with torch.no_grad():
             for example in random.Random(seed).sample(pool, 8):
                 ids, attn, block = example["ids"], example["attn"], example["mask"]
-                query_mask = DiffusionSelectiveUnlearning.query_entity_mask(shim, ids[None], block[None], attn[None])[0]
+                query_mask = DiffusionSelectiveUnlearning.query_fact_mask(shim, ids[None], block[None], attn[None])[0]
                 for draw in range(2):
                     t = float(torch.rand((), generator=gen))
                     mask = (torch.rand(len(ids), generator=gen) < t) & block

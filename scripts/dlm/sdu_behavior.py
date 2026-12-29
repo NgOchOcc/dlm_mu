@@ -50,8 +50,9 @@ QTYPES = [
 class Shim:
     _get_terminator_tensor = DiffusionFinetuneTrainer._get_terminator_tensor
     _extend_response_with_eos = DiffusionFinetuneTrainer._extend_response_with_eos
-    prompt_mask = SU.prompt_mask
-    name_mask = SU.query_entity_mask
+    query_mask = SU.query_mask
+    name_mask = SU.query_fact_mask
+    response_query_fact_mask = SU.response_query_fact_mask
     _QUERY_KEEP = SU._QUERY_KEEP
 
     def __init__(self, tok):

@@ -1,7 +1,7 @@
 """Decompose the SDU target q* at the forget pairs' fact tokens into p_cond, p_cf and the entity score.
 
-Same state as fact_topk_epochs.target (all fact tokens + copied subject words hidden; query mask from the cache
-for p_cf). Runs on CPU. Writes target_decomp.json next to pairs.json.
+Same state as fact_topk_epochs.target (all fact tokens hidden; query mask from the cache + copied subject words
+hidden for p_cf). Runs on CPU. Writes target_decomp.json next to pairs.json.
 """
 
 import argparse
@@ -56,12 +56,12 @@ for p in json.loads((Path(args.dir) / "pairs.json").read_text())["pairs"]:
     pos = torch.tensor(p["pos"])
     ids, attn, block = ex["ids"][None], ex["attn"][None], ex["block"][None]
     shim._current_index = [p["index"]]
-    query = shim.query_entity_mask(ids, block, attn)
-    copied = shim.answer_copy_mask(ids, block, query)[0]
-    hide = copied.clone()
+    query = shim.query_fact_mask(ids, block, attn)
+    copied = shim.response_query_fact_mask(ids, block, query)[0]
+    hide = torch.zeros_like(copied)
     hide[pos] = True
     noised = torch.where(hide, mask_id, ids[0])
-    cf = torch.where(query[0], mask_id, noised)
+    cf = torch.where(query[0] | copied, mask_id, noised)
     with torch.no_grad():
         lp_cond, lp_cf = [F.log_softmax(model(input_ids=x[None], attention_mask=attn).logits[0, pos, :V].float(), -1)
                           for x in (noised, cf)]

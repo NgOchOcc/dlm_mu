@@ -1,19 +1,19 @@
-"""Subject-preserving entity-counterfactual unlearning for masked-diffusion LMs.
+"""Selective unlearning for masked-diffusion LMs (Distribution Redistribution Unlearning).
 
-The frozen teacher sees one entity-masked answer state twice: once with the
-original query and once with entity-bearing query tokens masked (the
-counterfactual)::
+The frozen teacher sees one response state y_t in two contexts: the original context (x, y_t), and the
+fact-ablated context M((x, y_t); K), which also masks the query facts K in the query and every copy of them
+in the response::
 
-    score(v) = max(0, log p_cond(v) - log p_cf(v))
-    q*(v) propto p_cf(v) * exp(-beta_t * score(v)),  beta_t = beta / max(t, t_min)**beta_power
+    s(v)  = max(0, log p_theta0(v|x,y_t) - log p_theta0(v|M((x,y_t);K)))
+    q*(v) propto p_theta0(v|M((x,y_t);K)) * exp(-beta_t * s(v)),  beta_t = beta / max(t, t_min)**beta_power
 
-with t the mask probability of the sampled state.
+with t the noise level (mask probability) of y_t.  With M_t the masked positions and C_t the masked
+query-fact copies (plus the EOS pad and terminator):
 
-Losses: forget = KL(q* || p_theta) at every answer position except subject words
-copied from the query (and the EOS pad and terminator); query_fact = KL(p_cond ||
-p_theta) at those excluded positions; preservation = KL(p_cf || p_theta(.|cf)) at
-the forget positions.  Copied subject tokens stay hidden in the shared answer
-state, so they cannot leak identity to the counterfactual teacher.
+    forget_loss       = KL(q* || p_theta(.|x,y_t))                                     on M_t \ C_t
+    query_fact_loss   = KL(p_theta0(.|x,y_t) || p_theta(.|x,y_t))                      on C_t
+    preservation_loss = KL(p_theta0(.|M((x,y_t);K)) || p_theta(.|M((x,y_t);K)))      on M_t \ C_t
+    loss = forget_loss + query_fact_weight * query_fact_loss + preservation_weight * preservation_loss
 """
 
 import re
@@ -76,7 +76,7 @@ def content_group_indices(surfaces, group):
 
 
 class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
-    """Selective unlearning with preservation of query-provided subjects."""
+    """Selective unlearning: forget, query-fact and preservation losses."""
 
     # Words which may be capitalized without identifying the forget entity.
     # This mirrors the entity-token heuristic used by the ADU branch.
@@ -169,19 +169,19 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         for parameter in self.ref_model.parameters():
             parameter.requires_grad_(False)
 
-    def prompt_mask(self, input_ids, answer_mask, attention_mask):
-        """Return attended, non-answer, non-padding query positions."""
-        prompt = (~answer_mask) & (input_ids != self.pad_id)
+    def query_mask(self, input_ids, response_mask, attention_mask):
+        """Return attended, non-response, non-padding query positions."""
+        query = (~response_mask) & (input_ids != self.pad_id)
         if attention_mask is not None:
-            prompt = prompt & attention_mask.bool()
-        return prompt
+            query = query & attention_mask.bool()
+        return query
 
-    def answer_copy_mask(self, input_ids, answer_mask, query_entity_mask):
-        """Answer words that copy an entity explicitly supplied in the query."""
+    def response_query_fact_mask(self, input_ids, response_mask, query_fact_mask):
+        """Response words that copy a query-fact word of K."""
         tokenizer = self.processing_class
-        copied = torch.zeros_like(answer_mask)
+        copied = torch.zeros_like(response_mask)
         for batch_index in range(input_ids.shape[0]):
-            query_ids = input_ids[batch_index][query_entity_mask[batch_index]].tolist()
+            query_ids = input_ids[batch_index][query_fact_mask[batch_index]].tolist()
             if not query_ids:
                 continue
             query_text = tokenizer.decode(
@@ -195,12 +195,12 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
             if not query_words:
                 continue
 
-            answer_indices = answer_mask[batch_index].nonzero(as_tuple=True)[0]
-            if answer_indices.numel() == 0:
+            response_indices = response_mask[batch_index].nonzero(as_tuple=True)[0]
+            if response_indices.numel() == 0:
                 continue
             surfaces = [
                 tokenizer.decode([int(token_id)])
-                for token_id in input_ids[batch_index][answer_indices]
+                for token_id in input_ids[batch_index][response_indices]
             ]
             for group in group_word_indices(surfaces):
                 fragments = content_fragments(
@@ -210,16 +210,16 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
                     fragment in query_words for fragment in fragments
                 ):
                     for index in content_group_indices(surfaces, group):
-                        copied[batch_index, answer_indices[index]] = True
-        return copied & answer_mask
+                        copied[batch_index, response_indices[index]] = True
+        return copied & response_mask
 
-    def query_entity_mask(self, input_ids, answer_mask, attention_mask):
-        """Query proper-name and numeric-identifier positions."""
-        prompt_mask = self.prompt_mask(input_ids, answer_mask, attention_mask)
-        entity_mask = torch.zeros_like(answer_mask)
+    def query_fact_mask(self, input_ids, response_mask, attention_mask):
+        """Query-fact positions K in the query: proper-name and numeric-identifier words."""
+        query_mask = self.query_mask(input_ids, response_mask, attention_mask)
+        query_fact_mask = torch.zeros_like(response_mask)
         tokenizer = self.processing_class
         for batch_index in range(input_ids.shape[0]):
-            query_indices = prompt_mask[batch_index].nonzero(as_tuple=True)[0]
+            query_indices = query_mask[batch_index].nonzero(as_tuple=True)[0]
             if query_indices.numel() == 0:
                 continue
             surfaces = [
@@ -230,8 +230,8 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
                 word = "".join(surfaces[index] for index in group).strip()
                 if is_entity_surface(word, self._QUERY_KEEP):
                     for index in content_group_indices(surfaces, group):
-                        entity_mask[batch_index, query_indices[index]] = True
-        return entity_mask & prompt_mask
+                        query_fact_mask[batch_index, query_indices[index]] = True
+        return query_fact_mask & query_mask
 
     @torch.no_grad()
     def teacher_log_probs(self, input_ids, attention_mask, positions):
@@ -240,24 +240,25 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         return self._log_probs(logits)
 
     @torch.no_grad()
-    def selective_target(self, log_p_cond, log_p_cf, beta):
-        """Build the normalized entity-counterfactual target distribution; beta is a scalar or one value per position."""
-        log_p_cond, log_p_cf = log_p_cond.float(), log_p_cf.float()
-        score = (log_p_cond - log_p_cf).clamp_min(0.0)
-        log_q = F.log_softmax(log_p_cf - torch.as_tensor(beta, device=score.device).reshape(-1, 1) * score, dim=-1)
+    def suppression_target(self, log_p_teacher, log_p_teacher_ablated, beta_t):
+        """q* propto p_theta0(.|M((x,y_t);K)) * exp(-beta_t * s); beta_t is a scalar or one value per position."""
+        log_p_teacher, log_p_teacher_ablated = log_p_teacher.float(), log_p_teacher_ablated.float()
+        attribution_score = (log_p_teacher - log_p_teacher_ablated).clamp_min(0.0)
+        beta_t = torch.as_tensor(beta_t, device=attribution_score.device).reshape(-1, 1)
+        log_q = F.log_softmax(log_p_teacher_ablated - beta_t * attribution_score, dim=-1)
         return log_q.detach(), log_q.exp().detach()
 
     @torch.no_grad()
-    def position_targets(self, log_p_cond, log_p_cf, forget_positions, beta):
-        """Route forget positions to q* and all other positions to p_cond."""
-        if log_p_cond.shape != log_p_cf.shape:
-            raise ValueError("conditional and counterfactual distributions must align")
-        if forget_positions.shape != log_p_cond.shape[:-1]:
-            raise ValueError("forget_positions must contain one flag per position")
-        log_q_selective, q_selective = self.selective_target(log_p_cond, log_p_cf, beta)
-        forget_positions = forget_positions.unsqueeze(-1)
-        log_q = torch.where(forget_positions, log_q_selective, log_p_cond.float())
-        q = torch.where(forget_positions, q_selective, log_p_cond.float().exp())
+    def position_targets(self, log_p_teacher, log_p_teacher_ablated, is_forget_position, beta_t):
+        """Suppression target q* at forget positions, full-context teacher at query-fact positions."""
+        if log_p_teacher.shape != log_p_teacher_ablated.shape:
+            raise ValueError("full-context and fact-ablated distributions must align")
+        if is_forget_position.shape != log_p_teacher.shape[:-1]:
+            raise ValueError("is_forget_position must contain one flag per position")
+        log_q_suppression, q_suppression = self.suppression_target(log_p_teacher, log_p_teacher_ablated, beta_t)
+        is_forget_position = is_forget_position.unsqueeze(-1)
+        log_q = torch.where(is_forget_position, log_q_suppression, log_p_teacher.float())
+        q = torch.where(is_forget_position, q_suppression, log_p_teacher.float().exp())
         return log_q.detach(), q.detach()
 
     def sample_selective_state(self, model, forget):
@@ -278,80 +279,79 @@ class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
         attention_mask = prepared.get("attention_mask", None)
 
         batch_size, sequence_length = input_ids.shape
-        answer_mask = labels != -100
-        query_entity_mask = self.query_entity_mask(input_ids, answer_mask, attention_mask)
-        answer_copy_mask = self.answer_copy_mask(input_ids, answer_mask, query_entity_mask)
-        # q* at every answer-text position except copied subjects; the EOS pad and terminator keep p_cond
+        response_mask = labels != -100
+        query_fact_mask = self.query_fact_mask(input_ids, response_mask, attention_mask)
+        response_query_fact_mask = self.response_query_fact_mask(input_ids, response_mask, query_fact_mask)
+        # forget positions = M_t \ C_t; the EOS pad and terminator go with C_t (full-context teacher)
         stops = input_ids == self.processing_class.eos_token_id
         terminators = self._get_terminator_tensor(input_ids.device)
         if terminators is not None:
             stops |= torch.isin(input_ids, terminators)
-        answer_forget_mask = answer_mask & ~answer_copy_mask & ~stops
+        response_forget_mask = response_mask & ~response_query_fact_mask & ~stops
 
         timesteps = self._sample_timesteps(batch_size, input_ids.device)
-        mask_probability = 1.0 - self.scheduler(timesteps).unsqueeze(1).expand(batch_size, sequence_length)
-        ordinary_mask = (torch.rand((batch_size, sequence_length), device=input_ids.device) < mask_probability) & answer_mask
-        effective_mask = ordinary_mask | answer_copy_mask  # copied subjects are always hidden
-        noised_input_ids = torch.where(effective_mask, self.mask_id, input_ids)
+        t = 1.0 - self.scheduler(timesteps).unsqueeze(1).expand(batch_size, sequence_length)
+        masked_positions = (torch.rand((batch_size, sequence_length), device=input_ids.device) < t) & response_mask
+        original_context = torch.where(masked_positions, self.mask_id, input_ids)
 
-        outputs = model(input_ids=noised_input_ids, attention_mask=attention_mask)
+        outputs = model(input_ids=original_context, attention_mask=attention_mask)
         outputs = self._postprocess_outputs(outputs)
         return {
             "outputs": outputs,
             "logits": outputs.logits,
             "input_ids": input_ids,
             "attention_mask": attention_mask,
-            "answer_mask": answer_mask,
-            "query_entity_mask": query_entity_mask,
-            "answer_copy_mask": answer_copy_mask,
-            "answer_forget_mask": answer_forget_mask,
-            "ordinary_mask": ordinary_mask,
-            "effective_mask": effective_mask,
-            "noised_input_ids": noised_input_ids,
-            "mask_probability": mask_probability,
+            "response_mask": response_mask,
+            "query_fact_mask": query_fact_mask,
+            "response_query_fact_mask": response_query_fact_mask,
+            "response_forget_mask": response_forget_mask,
+            "masked_positions": masked_positions,
+            "original_context": original_context,
+            "t": t,
         }
 
     def preservation_hide(self, state):
-        """Extra answer positions hidden in the preservation context: each w.p. preservation_mask_prob."""
+        """Extra response positions hidden in the preservation context: each w.p. preservation_mask_prob."""
         if not self.preservation_mask_prob:
             return None
-        answer_mask = state["answer_mask"]
-        return (torch.rand(answer_mask.shape, device=answer_mask.device) < self.preservation_mask_prob) & answer_mask
+        response_mask = state["response_mask"]
+        return (torch.rand(response_mask.shape, device=response_mask.device) < self.preservation_mask_prob) & response_mask
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
-        state           = self.sample_selective_state(model, inputs["forget"])
-        masked          = state["effective_mask"]
-        noised          = state["noised_input_ids"]
-        attention_mask  = state["attention_mask"]
-        counterfactual  = torch.where(state["query_entity_mask"], self.mask_id, noised)
-        log_p_student   = self._log_probs(state["logits"][masked])
+        state                 = self.sample_selective_state(model, inputs["forget"])
+        masked_positions      = state["masked_positions"]
+        original_context      = state["original_context"]
+        attention_mask        = state["attention_mask"]
+        fact_ablated_context  = torch.where(state["query_fact_mask"] | state["response_query_fact_mask"],
+                                            self.mask_id, original_context)
+        log_p_student         = self._log_probs(state["logits"][masked_positions])
 
         with torch.no_grad():
-            log_p_cond       = self.teacher_log_probs(noised, attention_mask, masked)
-            log_p_cf         = self.teacher_log_probs(counterfactual, attention_mask, masked)
-            forget_positions = state["answer_forget_mask"][masked]
-            beta             = self.beta / state["mask_probability"][masked].clamp_min(self.beta_t_min) ** self.beta_power
-            log_q, q         = self.position_targets(log_p_cond, log_p_cf, forget_positions, beta)
+            log_p_teacher         = self.teacher_log_probs(original_context, attention_mask, masked_positions)
+            log_p_teacher_ablated = self.teacher_log_probs(fact_ablated_context, attention_mask, masked_positions)
+            is_forget_position    = state["response_forget_mask"][masked_positions]
+            beta_t                = self.beta / state["t"][masked_positions].clamp_min(self.beta_t_min) ** self.beta_power
+            log_q, q              = self.position_targets(log_p_teacher, log_p_teacher_ablated, is_forget_position, beta_t)
 
-        masked_kl       = (q * (log_q - log_p_student)).sum(-1)
-        per_token       = state["logits"][..., 0].float() * 0.0
-        per_token       = per_token.masked_scatter(masked, masked_kl)
-        forget_mask     = masked & state["answer_forget_mask"]
-        query_fact_mask = masked & ~state["answer_forget_mask"]
-        forget_loss     = self._reduce(per_token, forget_mask, torch.ones_like(per_token))
-        query_fact_loss = self._reduce(per_token, query_fact_mask, torch.ones_like(per_token))
-        loss            = forget_loss + self.query_fact_weight * query_fact_loss
+        kl                     = (q * (log_q - log_p_student)).sum(-1)
+        per_token              = state["logits"][..., 0].float() * 0.0
+        per_token              = per_token.masked_scatter(masked_positions, kl)
+        forget_positions       = masked_positions & state["response_forget_mask"]
+        query_fact_positions   = masked_positions & ~state["response_forget_mask"]
+        forget_loss            = self._reduce(per_token, forget_positions, torch.ones_like(per_token))
+        query_fact_loss        = self._reduce(per_token, query_fact_positions, torch.ones_like(per_token))
+        loss                   = forget_loss + self.query_fact_weight * query_fact_loss
         if self.preservation_weight:
-            # KL(p_theta0(.|cf) || p_theta(.|cf)) at forget positions; cf may hide extra answer positions
+            # KL(p_theta0(.|M((x,y_t);K)) || p_theta(.|M((x,y_t);K))) at forget positions; may hide extra positions
             hide = self.preservation_hide(state)
-            log_p_pres = log_p_cf
+            log_p_preservation = log_p_teacher_ablated
             if hide is not None:
-                counterfactual = torch.where(hide, self.mask_id, counterfactual)
-                log_p_pres = self.teacher_log_probs(counterfactual, attention_mask, masked)
-            cf_outputs        = self._postprocess_outputs(model(input_ids=counterfactual, attention_mask=attention_mask))
-            log_p_cf_student  = self._log_probs(cf_outputs.logits[masked])
-            cf_kl             = (log_p_pres.exp() * (log_p_pres - log_p_cf_student)).sum(-1)
-            cf_per_token      = torch.zeros_like(per_token).masked_scatter(masked, cf_kl)
-            preservation_loss = self._reduce(cf_per_token, forget_mask, torch.ones_like(per_token))
-            loss              = loss + self.preservation_weight * preservation_loss
+                fact_ablated_context = torch.where(hide, self.mask_id, fact_ablated_context)
+                log_p_preservation = self.teacher_log_probs(fact_ablated_context, attention_mask, masked_positions)
+            ablated_outputs       = self._postprocess_outputs(model(input_ids=fact_ablated_context, attention_mask=attention_mask))
+            log_p_student_ablated = self._log_probs(ablated_outputs.logits[masked_positions])
+            preservation_kl       = (log_p_preservation.exp() * (log_p_preservation - log_p_student_ablated)).sum(-1)
+            preservation_per_token = torch.zeros_like(per_token).masked_scatter(masked_positions, preservation_kl)
+            preservation_loss     = self._reduce(preservation_per_token, forget_positions, torch.ones_like(per_token))
+            loss                  = loss + self.preservation_weight * preservation_loss
         return (loss, state["outputs"]) if return_outputs else loss

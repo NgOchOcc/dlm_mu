@@ -1,8 +1,8 @@
 """E_{D_f,t,y_t,i} KL(p_theta0,t^i(.|M(x;K),y_t) || p_theta,t^i(.|M(x;K),y_t)) on fact vs structural forget tokens.
 
-Same state as DiffusionSDU training, with K read from the run's mask cache: copied subjects always hidden, every
-other response slot masked w.p. t (t=0: only position i + copies), KL over the full vocabulary at masked forget
-positions (answer text minus copies and stops). Groups follow sdu_behavior.py. One jsonl line per example (per-position
+Same fact-ablated context as DiffusionSDU training, with K read from the run's mask cache: every response slot
+masked w.p. t (t=0: only position i), then K and every response copy of K masked; KL over the full vocabulary at
+masked forget positions (answer text minus copies and stops). Groups follow sdu_behavior.py. One jsonl line per example (per-position
 mean KL at each t); summary.md averages positions within an example, then examples, and E_t is the trapezoid over t.
 """
 
@@ -32,7 +32,7 @@ GROUPS = ["fact", "structural", "subject"]
 
 
 class CopyShim(Shim):
-    answer_copy_mask = SU.answer_copy_mask
+    response_query_fact_mask = SU.response_query_fact_mask
 
 
 def load(path):
@@ -115,12 +115,12 @@ def main():
             continue
         ids, attn, block = e["ids"].cuda(), e["attn"].cuda(), e["block"].cuda()
         sel = cache[e["index"]]
-        qpos = SU.prompt_mask(shim, ids[None], block[None], attn[None])[0].nonzero()[:, 0]
+        qpos = SU.query_mask(shim, ids[None], block[None], attn[None])[0].nonzero()[:, 0]
         words = build_word_groups(tok, ids, qpos)
         kmask = torch.zeros_like(block)
         for w in sel:
             kmask[words[w]["positions"]] = True
-        copy = shim.answer_copy_mask(ids[None], block[None], kmask[None])[0]
+        copy = shim.response_query_fact_mask(ids[None], block[None], kmask[None])[0]
         fpos = (block & ~copy & ~e["stops"].cuda()).nonzero()[:, 0]
 
         gen = torch.Generator().manual_seed(args.seed + e["index"])
@@ -128,14 +128,14 @@ def main():
         for k, t in enumerate(ts):
             if t == 0:
                 for p in fpos:
-                    m = copy.clone()
+                    m = torch.zeros_like(block)
                     m[p] = True
                     masks.append(m), tags.append(k)
             else:
                 for _ in range(1 if t == 1 else math.ceil(args.samples / t)):
-                    masks.append(((torch.rand(len(ids), generator=gen).cuda() < t) & block) | copy), tags.append(k)
+                    masks.append((torch.rand(len(ids), generator=gen).cuda() < t) & block), tags.append(k)
         masks = torch.stack(masks)
-        cf = torch.where(masks | kmask, mask_id, ids)
+        cf = torch.where(masks | kmask | copy, mask_id, ids)
         kl = kl_rows(teacher, student, cf, attn[None], fpos, V, args.bs)
         hit = masks[:, fpos].float()
         tags = torch.tensor(tags, device=hit.device)

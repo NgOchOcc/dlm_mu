@@ -25,7 +25,10 @@ for index in "${!splits[@]}"; do
         suffix="${TASK_SUFFIX:-}"
         flag_on "${EPOCH_IN_NAME:-}" && suffix="${suffix}_${epochs}epochs"
         task="${FORGET}/tofu_${MODEL}_${method}${suffix}"
-        if flag_on "${SKIP_DONE:-}" && [[ -f "${OUTPUT_ROOT}/eval/${task}/TOFU_SUMMARY.json" ]]; then
+        # SKIP_DONE: .done markers are written only after a step finishes (TOFU_SUMMARY.json appears after the first
+        # metric), so a run stopped mid-training retrains and a run stopped mid-eval only re-evaluates
+        out="${OUTPUT_ROOT}/unlearn/${task}" ev="${OUTPUT_ROOT}/eval/${task}"
+        if flag_on "${SKIP_DONE:-}" && [[ -f "$ev/.done" ]]; then
             echo "[skip] ${task} already evaluated" >&2
             continue
         fi
@@ -35,11 +38,17 @@ for index in "${!splits[@]}"; do
         if flag_on "${FORGET_ONLY:-1}" && ! flag_on "${RETAIN_ALREADY_NULL:-0}"; then
             extra_args+=("~data.retain")
         fi
-        tofu_unlearn "$method" "$task" "$FORGET" "$RETAIN" "$HOLDOUT" "$epochs" \
-            "${METHOD_ARGS[@]}" "paths.output_dir=${OUTPUT_ROOT}/unlearn/${task}" "${extra_args[@]}"
-        flag_on "${NO_EVAL:-}" || tofu_eval \
-            "${OUTPUT_ROOT}/unlearn/${task}" "$task" "$FORGET" \
-            "paths.output_dir=${OUTPUT_ROOT}/eval/${task}"
+        if flag_on "${SKIP_DONE:-}" && [[ -f "$out/.done" ]]; then
+            echo "[skip] ${task} already trained" >&2
+        else
+            tofu_unlearn "$method" "$task" "$FORGET" "$RETAIN" "$HOLDOUT" "$epochs" \
+                "${METHOD_ARGS[@]}" "paths.output_dir=$out" "${extra_args[@]}"
+            touch "$out/.done"
+        fi
+        if ! flag_on "${NO_EVAL:-}"; then
+            tofu_eval "$out" "$task" "$FORGET" "paths.output_dir=$ev"
+            touch "$ev/.done"
+        fi
     done
 done
 

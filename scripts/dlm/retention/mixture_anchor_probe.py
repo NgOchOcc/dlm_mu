@@ -97,7 +97,7 @@ def main():
     bf16_roundtrip_exact = all(torch.equal(base[n].cuda().float(), p) for n, p in params.items())
     shim = SimpleNamespace(processing_class=tokenizer, pad_id=tokenizer.pad_token_id,
                            _QUERY_KEEP=DiffusionSelectiveUnlearning._QUERY_KEEP)
-    shim.prompt_mask = lambda ids, answer, attn: DiffusionSelectiveUnlearning.prompt_mask(shim, ids, answer, attn)
+    shim.query_mask = lambda ids, answer, attn: DiffusionSelectiveUnlearning.query_mask(shim, ids, answer, attn)
 
     # Training states: same examples, masks and frozen teacher targets for every method.
     gen = torch.Generator().manual_seed(8)
@@ -105,7 +105,7 @@ def main():
     with torch.no_grad():
         for example in random.Random(8).sample(pool, N_TRAIN):
             ids, attn, block = example["ids"], example["attn"], example["mask"]
-            query_mask = DiffusionSelectiveUnlearning.query_entity_mask(shim, ids[None], block[None], attn[None])[0]
+            query_mask = DiffusionSelectiveUnlearning.query_fact_mask(shim, ids[None], block[None], attn[None])[0]
             for t in (0.5, 1.0):
                 while True:  # redraw only if no answer token is masked (content metric undefined)
                     mask = (torch.rand(len(ids), generator=gen) < t) & block

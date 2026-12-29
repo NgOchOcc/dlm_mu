@@ -69,16 +69,16 @@ def build_states(model, shim, data, caches, collate, args, gen):
                 ids, labels, attn = shim._extend_response_with_eos(b["input_ids"], b["labels"], b["attention_mask"])
                 shim._current_index = b["index"]
                 answer = labels != -100
-                query = shim.query_entity_mask(ids, answer, attn)
-                copy = shim.answer_copy_mask(ids, answer, query)
+                query = shim.query_fact_mask(ids, answer, attn)
+                copy = shim.response_query_fact_mask(ids, answer, query)
                 stops = (ids == tok.eos_token_id) | torch.isin(ids, term)
-                masked = ((torch.rand(ids.shape, generator=gen) < t) & answer) | copy
+                masked = (torch.rand(ids.shape, generator=gen) < t) & answer
                 noised = torch.where(masked, tok.mask_token_id, ids)
                 cand = masked & answer & ~copy & ~stops
                 if not cand.any():
                     continue
                 s = gold_logp(model, noised, attn, cand, ids[cand], V) - gold_logp(
-                    model, torch.where(query, tok.mask_token_id, noised), attn, cand, ids[cand], V)
+                    model, torch.where(query | copy, tok.mask_token_id, noised), attn, cand, ids[cand], V)
                 structural = torch.zeros_like(cand)
                 structural[cand] = s.clamp_min(0) == 0
                 for r in range(len(ids)):
