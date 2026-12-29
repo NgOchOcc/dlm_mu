@@ -163,7 +163,9 @@ def main():
     }
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(cache, indent=2))
+    tmp_path = out_path.with_suffix(".tmp")
+    tmp_path.write_text(json.dumps(cache, indent=2))
+    tmp_path.replace(out_path)
     print(f"wrote {out_path} ({len(entries)} entries)")
 
 
