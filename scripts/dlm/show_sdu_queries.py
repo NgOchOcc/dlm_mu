@@ -13,7 +13,7 @@ def query_report(item, question, entry, tokenizer, build_word_groups):
     query_positions = [
         pos for pos, label in enumerate(item["labels"].tolist()) if label == -100
     ]
-    words = build_word_groups(tokenizer, input_ids, query_positions)
+    words = build_word_groups(tokenizer, input_ids, query_positions, question)
     if len(words) != entry["n_query_words"]:
         raise ValueError(
             f"Dataset index {index}: cache has {entry['n_query_words']} word groups, "
@@ -26,7 +26,10 @@ def query_report(item, question, entry, tokenizer, build_word_groups):
     masked_words = [
         {"word_index": word_index, **words[word_index]} for word_index in selected
     ]
-    masked_positions = sorted({pos for word in masked_words for pos in word["positions"]})
+    fact_ids = set(entry.get("fact_ids", []))
+    masked_positions = [pos for pos in query_positions if input_ids[pos] in fact_ids]
+    if "fact_ids" not in entry:  # Legacy caches stored only word positions.
+        masked_positions = sorted({pos for word in masked_words for pos in word["positions"]})
     masked_ids = input_ids.copy()
     for pos in masked_positions:
         masked_ids[pos] = tokenizer.mask_token_id
@@ -65,7 +68,8 @@ def main():
     sys.path.insert(0, str(root / "src"))
     from data.qa import QADataset
     from dllm.utils import get_tokenizer
-    from trainer.dlm.unlearn.query_importance import build_word_groups
+    sys.path.append(str(root / "src/trainer/dlm/unlearn"))
+    from query_importance import build_word_groups
 
     tokenizer = get_tokenizer(model_name_or_path=tokenizer_dir)
     if tokenizer.mask_token_id is None:

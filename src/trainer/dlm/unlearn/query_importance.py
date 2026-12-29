@@ -1,129 +1,80 @@
+"""Monte Carlo query-fact selection (section 2 of selective_unlearning.md)."""
+
+import hashlib
+import json
 import re
+
 import torch
 import torch.nn.functional as F
 
-from trainer.dlm.unlearn.selective_unlearning import (
-    content_fragments,
-    content_group_indices,
-    group_word_indices,
-    is_entity_surface,
-)
-
-ROLE_NAMES = {"user", "assistant", "system"}
-MAX_ROLE_LEN = max(len(name) for name in ROLE_NAMES)
+CACHE_VERSION = "sdu-v2"
 
 
-def _strip_role_runs(content, surfaces):
-    def text_of(idxs):
-        return "".join(surfaces[i] for i in idxs).strip().lower()
-
-    n = len(content)
-    start = 0
-    for length in range(1, n + 1):
-        t = text_of(content[:length])
-        if t in ROLE_NAMES:
-            start = length
-        if len(t) > MAX_ROLE_LEN:
-            break
-    trail = 0
-    for length in range(1, n + 1):
-        t = text_of(content[n - length : n])
-        if t in ROLE_NAMES:
-            trail = length
-        if len(t) > MAX_ROLE_LEN:
-            break
-    if start + trail >= n:
-        return []
-    return content[start : n - trail]
+def pair_signature(ids, answer):
+    """Detect stale tokenization, changed answers and reordered dataset indices."""
+    return hashlib.sha256(json.dumps([ids.tolist(), answer.tolist()]).encode()).hexdigest()
 
 
-def build_word_groups(tokenizer, input_ids, positions):
-    positions = positions.tolist() if torch.is_tensor(positions) else list(positions)
-    if not positions:
-        return []
-    surfaces = [tokenizer.decode([int(input_ids[p])]) for p in positions]
+def build_word_groups(tokenizer, input_ids, positions, question):
+    """Map whitespace words of the actual user message to prompt token positions."""
+    positions = list(map(int, positions))
+    ids = [int(input_ids[p]) for p in positions]
+    text = tokenizer.decode(ids, clean_up_tokenization_spaces=False)
+    question = question.strip()
+    start = text.find(question)
+    if start >= 0 and text.find(question, start + 1) >= 0:
+        # A short question can also occur in the system text or a role header.
+        marker = "__SDU_USER_MESSAGE__"
+        template = tokenizer.apply_chat_template(
+            [{"role": "user", "content": marker}], tokenize=False, add_generation_prompt=True
+        )
+        prefix, suffix = template.split(marker)
+        wrapped = prefix + question + suffix
+        offset = text.find(wrapped)
+        start = offset + len(prefix) if offset >= 0 else -1
+    if not question or start < 0:
+        raise ValueError("Cannot locate the user question in the decoded prompt")
+    # Use offsets for byte-level subwords, including tokens splitting a Unicode character.
+    if getattr(tokenizer, "is_fast", False):
+        encoded = tokenizer(text, add_special_tokens=False, return_offsets_mapping=True)
+        if encoded["input_ids"] == ids:
+            offsets = encoded["offset_mapping"]
+        else:
+            offsets = None
+    else:
+        offsets = None
+    if offsets is None:
+        # Slow tokenizers can normalize whitespace when decoding isolated tokens.
+        ends = [
+            len(tokenizer.decode(ids[:i], clean_up_tokenization_spaces=False))
+            for i in range(1, len(ids) + 1)
+        ]
+        offsets = list(zip([0] + ends[:-1], ends))
+
     words = []
-    for group in group_word_indices(surfaces):
-        content = content_group_indices(surfaces, group)
-        content = _strip_role_runs(content, surfaces)
-        if not content:
-            continue
-        word = "".join(surfaces[i] for i in content).strip()
-        abs_positions = [positions[i] for i in content]
-        words.append({"text": word, "positions": abs_positions})
+    for match in re.finditer(r"\S+", question):
+        left, right = start + match.start(), start + match.end()
+        group = [p for p, (a, b) in zip(positions, offsets) if a < right and b > left]
+        if not group:
+            raise ValueError(f"Missing token offsets for {match.group()!r}")
+        words.append({"text": match.group(), "positions": group})
     return words
 
 
-def is_stopword(text, keep_words):
-    fragments = content_fragments(text)
-    return bool(fragments) and all(fragment in keep_words for fragment in fragments)
-
-
-def drop_stopwords(selected, words, keep_words):
-    return {i for i in selected if not is_stopword(words[i]["text"], keep_words)}
-
-
-def _is_name_part(text, keep_words):
-    fragments = content_fragments(text)
-    if not fragments:
-        return False
-    alpha = re.sub(r"[^A-Za-z]", "", text)
-    return len(alpha) >= 2 and alpha[0].isupper() and not all(f in keep_words for f in fragments)
-
-
-def expand_name_spans(selected, words, keep_words):
-    is_part = [_is_name_part(w["text"], keep_words) for w in words]
-    spans = []
-    i, n = 0, len(words)
-    while i < n:
-        if is_part[i]:
-            j = i + 1
-            while j < n and is_part[j]:
-                j += 1
-            spans.append(range(i, j))
-            i = j
-        else:
-            i += 1
-
-    expanded = set(selected)
-    for span in spans:
-        if any(i in selected for i in span):
-            expanded.update(span)
-    return expanded
-
-
-def calibrate_entity_importance(importance, words, keep_words, boost=1.6):
-    if boost == 1.0 or not importance:
-        return list(importance)
-
-    spread = max(importance) - min(importance)
-    bonus = (boost - 1.0) * spread
-    return [
-        score + bonus if is_entity_surface(words[i]["text"], keep_words) else score
-        for i, score in enumerate(importance)
-    ]
-
-
 def topk_word_indices(importance, k_percent):
+    if not 0 <= k_percent <= 100:
+        raise ValueError("K must be in [0, 100]")
     n = len(importance)
-    if n == 0:
-        return set()
-    k = max(1, round(k_percent / 100.0 * n))
-    order = sorted(range(n), key=lambda i: importance[i], reverse=True)
-    return set(order[:k])
+    k = max(1, round(k_percent * n / 100))
+    return set(sorted(range(n), key=importance.__getitem__, reverse=True)[:k])
+
+
+def selected_token_ids(input_ids, words, selected):
+    positions = [p for i in selected for p in words[i]["positions"]]
+    return input_ids[positions].unique()
 
 
 @torch.no_grad()
-def _gather_logp(model, vocab_size, batch_ids, attention_mask, positions, target_ids):
-    logits = model(input_ids=batch_ids, attention_mask=attention_mask).logits
-    logits = logits[..., :vocab_size].float()
-    log_probs = F.log_softmax(logits, dim=-1)
-    gathered = log_probs[:, positions, :].gather(
-        -1, target_ids.view(1, -1, 1).expand(batch_ids.shape[0], -1, 1)
-    ).squeeze(-1)
-    return gathered
-
-
 def mc_query_leak_importance(
     model,
     vocab_size,
@@ -135,45 +86,40 @@ def mc_query_leak_importance(
     query_words,
     num_trials,
     rng,
+    right_shift_logits=False,
+    batch_size=4,
 ):
-    if not query_words:
-        return []
-
+    if num_trials < 1 or batch_size < 1 or not answer_pos.numel():
+        raise ValueError("MC requires positive trial and batch counts and a nonempty answer")
     base = input_ids.clone()
     base[answer_pos] = mask_id
+    prediction_pos = answer_pos - int(right_shift_logits)
+    if prediction_pos.min() < 0:
+        raise ValueError("Shifted prediction requires a preceding prompt token")
 
-    def masked_row(word_indices):
-        row = base.clone()
-        for i in word_indices:
-            for pos in query_words[i]["positions"]:
-                row[pos] = mask_id
-        return row
-
-    memberships = []
-    trial_rows = []
-    for _ in range(num_trials):
-        p = rng.random()
-        member = {i for i in range(len(query_words)) if rng.random() < p}
-        memberships.append(member)
-        trial_rows.append(masked_row(member))
-
-    batch_ids = torch.stack(trial_rows, dim=0)
-    attn = attention_mask.unsqueeze(0).expand(len(trial_rows), -1)
-    scores = (
-        _gather_logp(model, vocab_size, batch_ids, attn, answer_pos, answer_targets)
-        .mean(dim=-1)
-        .tolist()
-    )
+    memberships, scores = [], []
+    for first in range(0, num_trials, batch_size):
+        rows = []
+        for _ in range(min(batch_size, num_trials - first)):
+            t = rng.random()
+            selected = {i for i in range(len(query_words)) if rng.random() < t}
+            memberships.append(selected)
+            ids = selected_token_ids(input_ids, query_words, selected)
+            rows.append(base.masked_fill(torch.isin(base, ids), mask_id))
+        batch = torch.stack(rows)
+        logits = model(input_ids=batch, attention_mask=attention_mask.expand_as(batch)).logits
+        answer_logits = logits[:, prediction_pos, :vocab_size].float()
+        del logits
+        logp = F.log_softmax(answer_logits, dim=-1)
+        target = answer_targets.view(1, -1, 1).expand(len(rows), -1, 1)
+        scores.extend(logp.gather(-1, target).mean(dim=1).flatten().tolist())
+        del answer_logits, logp
 
     importance = []
     for i in range(len(query_words)):
-        with_scores = [scores[t] for t in range(num_trials) if i in memberships[t]]
-        without_scores = [scores[t] for t in range(num_trials) if i not in memberships[t]]
-        if with_scores and without_scores:
-            imp = (sum(without_scores) / len(without_scores)) - (
-                sum(with_scores) / len(with_scores)
-            )
-        else:
-            imp = 0.0
-        importance.append(imp)
+        visible = [h for h, group in zip(scores, memberships) if i not in group]
+        hidden = [h for h, group in zip(scores, memberships) if i in group]
+        importance.append(
+            sum(visible) / len(visible) - sum(hidden) / len(hidden) if visible and hidden else 0.0
+        )
     return importance

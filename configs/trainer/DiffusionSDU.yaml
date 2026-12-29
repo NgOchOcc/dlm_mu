@@ -1,17 +1,15 @@
 defaults:
   - DiffusionFinetune
+  - _self_
 
 handler: DiffusionSDU
 method_args:
-  # Path to the offline Monte Carlo mask cache produced by
-  # scripts/dlm/sdu_precompute.py (must cover this split with this base
-  # checkpoint before training).
+  # Produced once per teacher and forget split by scripts/dlm/sdu_precompute.py.
   mask_cache_path: ???
-  # Suppression strength: q propto p_cf * exp(-beta * score). beta=0 reduces the
-  # forget target to the fact-ablated teacher.
-  beta: 10.0
-  # query_fact_loss: full-query teacher KL at copied-subject positions and the
-  # EOS pad and terminator. The forget and query-fact reductions are normalized separately.
+  teacher_path: ${model.model_args.pretrained_model_name_or_path}
+  beta: 1.0
+  beta_power: 3.0
+  beta_t_min: 0.1
   query_fact_weight: 1.0
-  # preservation_loss: teacher KL under the fact-ablated query at forget positions (0 = off).
   preservation_weight: 0.2
+  time_epsilon: 0.001
