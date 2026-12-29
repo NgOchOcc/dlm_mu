@@ -14,8 +14,15 @@ QUERY_FACT_WEIGHT="${QUERY_FACT_WEIGHT:-1.0}"
 PRESERVATION_WEIGHT="${PRESERVATION_WEIGHT:-0.2}"
 TRIALS="${SDU_MC_TRIALS:-32}"
 
+SELECTION="${SDU_SELECTION:-hybrid}"
+case "$SELECTION" in
+    hybrid) tag=v2_hybrid ;;
+    mc)     tag=v2 ;;
+    *) echo "SDU_SELECTION must be hybrid or mc" >&2; exit 1 ;;
+esac
+
 run_split() {
-    local MASK_CACHE="saves/sdu_cache/v2_${MODEL}_${SPLIT}_topk${TOPK}_r${TRIALS}.json"
+    local MASK_CACHE="saves/sdu_cache/${tag}_${MODEL}_${SPLIT}_topk${TOPK}_r${TRIALS}.json"
 
     if [[ ! -f "$MASK_CACHE" || "${OVERWRITE_CACHE:-0}" == 1 ]]; then
         (
@@ -25,16 +32,17 @@ run_split() {
             CUDA_VISIBLE_DEVICES="${GPUS%%,*}" python scripts/dlm/sdu_precompute.py \
                 --model-dir "${START_MODEL:-$SFT_CKPT}" --tokenizer-dir "$MODEL_TOKENIZER" \
                 --model-family "$MODEL_FAMILY" --dataset-name "$FORGET" \
-                --num-mc-trials "$TRIALS" --k-percent-query "$TOPK" --max-length 512 --out "$MASK_CACHE"
+                --selection "$SELECTION" --num-mc-trials "$TRIALS" --k-percent-query "$TOPK" --max-length 512 --out "$MASK_CACHE"
         )
     fi
 
     for pair in "${params[@]}"; do
         read -r beta preserve <<< "$pair"
-        echo "SDU $MODEL $SPLIT | beta=$beta preservation_weight=$preserve"
-        TASK_SUFFIX="_v2_r${TRIALS}_topk${TOPK}_beta${beta}_queryfact${QUERY_FACT_WEIGHT}_preservation${preserve}${TASK_SUFFIX:-}" \
+        echo "SDU $SELECTION $MODEL $SPLIT | beta=$beta preservation_weight=$preserve"
+        TASK_SUFFIX="_${tag}_r${TRIALS}_topk${TOPK}_beta${beta}_queryfact${QUERY_FACT_WEIGHT}_preservation${preserve}${TASK_SUFFIX:-}" \
             bash scripts/dlm/tofu/unlearn.sh "$MODEL" "$GPUS" "$SPLIT" SDU \
-                trainer.method_args.beta="$beta" \
+                trainer.method_args.selection="$SELECTION" \
+            trainer.method_args.beta="$beta" \
                 trainer.method_args.query_fact_weight="$QUERY_FACT_WEIGHT" \
                 trainer.method_args.preservation_weight="$preserve" \
                 trainer.method_args.mask_cache_path="$MASK_CACHE" \

@@ -138,7 +138,7 @@ class SDUTest(unittest.TestCase):
     def test_precompute_to_student_update(self):
         tok = SimpleNamespace(decode=lambda ids, **kw: "".join({2: " Ada", 3: " was"}[i] for i in ids))
         args = SimpleNamespace(
-            model_family="llada", k_percent_query=25, num_mc_trials=32, mc_batch_size=3
+            model_family="llada", selection="hybrid", k_percent_query=25, num_mc_trials=32, mc_batch_size=3
         )
         item = {key: value[0, :6] for key, value in self.batch.items() if key != "index"}
         teacher = self.trainer.ref_model
@@ -149,7 +149,7 @@ class SDUTest(unittest.TestCase):
         self.assertEqual(entry["fact_ids"], [int(item["input_ids"][entry["query"][0]])])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "mc.json"
-            meta = dict(version=mc.CACHE_VERSION, model_family="llada", model_dir="teacher")
+            meta = dict(version=mc.CACHE_VERSION, model_family="llada", model_dir="teacher", selection="hybrid")
             path.write_text(json.dumps(dict(meta=meta, entries={"5": entry})))
             with self.assertRaisesRegex(ValueError, "different teacher"):
                 sdu._load_cache(path, "other", "llada")
@@ -174,6 +174,32 @@ class SDUTest(unittest.TestCase):
         self.batch["input_ids"][0, 1] = 6
         with self.assertRaisesRegex(ValueError, "mismatch"):
             self.trainer.sample_selective_state(self.batch)
+
+    def test_hybrid_entity_bonus_and_name_completion(self):
+        words = [{"text": w} for w in "describe Ada Byron Lovelace please".split()]
+        scores = [1., 0., .6, .1, .2]
+        self.assertEqual(mc.select_query_words(scores, words, 20, "mc"), {0})
+        self.assertEqual(mc.select_query_words(scores, words, 20), {1, 2, 3})
+        self.assertEqual(mc.select_query_words([1., 0., .1, .1, .2], words, 20), {0})
+
+    def test_hybrid_numeric_bonus_stopwords_and_fallback(self):
+        words = [{"text": w} for w in "What happened in 1998?".split()]
+        self.assertEqual(mc.select_query_words([1., .8, 0., .4], words, 25), {3})
+        self.assertEqual(mc.select_query_words([1., .8, 0., .1], words, 25), {1})
+        self.assertEqual(mc.select_query_words([.2, .8], [words[0], words[2]], 25), {1})
+
+    def test_cache_modes_are_distinct(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mc.json"
+            meta = dict(version=mc.CACHE_VERSION, model_family="dream", model_dir="teacher")
+            path.write_text(json.dumps(dict(meta=meta, entries={})))
+            self.assertEqual(sdu._load_cache(path, "teacher", "dream", "mc"), {})
+            with self.assertRaisesRegex(ValueError, "selection mode"):
+                sdu._load_cache(path, "teacher", "dream")
+            meta["selection"] = "hybrid"
+            path.write_text(json.dumps(dict(meta=meta, entries={})))
+            with self.assertRaisesRegex(ValueError, "selection mode"):
+                sdu._load_cache(path, "teacher", "dream", "mc")
 
     def test_word_boundaries_and_raw_topk(self):
         parts = ["<user>\n", "A", "na", "?", " is", " user", "\n<assistant>"]

@@ -1,6 +1,6 @@
 """Distribution redistribution objective from docs/selective_unlearning.md.
 
-SDU supplies frozen Monte Carlo token sets. The standalone trainer retains
+SDU supplies fixed offline token sets. The standalone trainer retains
 its heuristic query selector for experiments without an offline cache.
 """
 
@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 
 from trainer.dlm.unlearn.base import DiffusionUnlearnTrainer
+from trainer.dlm.unlearn.query_importance import QUERY_STOPWORDS, is_entity_surface
 
 _SPECIAL_RE = re.compile(r"<\|?[^<>]*\|?>")
 
@@ -28,27 +29,6 @@ def group_word_indices(surfaces):
     return groups
 
 
-def content_fragments(surface, min_length=2):
-    surface = _SPECIAL_RE.sub(" ", surface).lower()
-    return [fragment for fragment in re.findall(r"[a-z0-9]+", surface) if len(fragment) >= min_length]
-
-
-def is_entity_surface(surface, keep_words):
-    """Whether a decoded word surface looks like a proper name or identifier."""
-    surface = _SPECIAL_RE.sub(" ", surface).strip()
-    fragments = content_fragments(surface)
-    if not fragments:
-        return False
-    if re.search(r"\d", surface):
-        return True
-    alpha = re.sub(r"[^A-Za-z]", "", surface)
-    return (
-        len(alpha) >= 2
-        and alpha[0].isupper()
-        and not all(fragment in keep_words for fragment in fragments)
-    )
-
-
 def content_group_indices(surfaces, group):
     """Exclude standalone punctuation/control pieces from a matched word group."""
     return [index for index in group if re.search(r"[A-Za-z0-9]", _SPECIAL_RE.sub(" ", surfaces[index]))]
@@ -57,79 +37,7 @@ def content_group_indices(surfaces, group):
 class DiffusionSelectiveUnlearning(DiffusionUnlearnTrainer):
     """Selective unlearning with preservation of query-provided subjects."""
 
-    # Words which may be capitalized without identifying the forget entity.
-    # This mirrors the entity-token heuristic used by the ADU branch.
-    _QUERY_KEEP = {
-        "what",
-        "who",
-        "which",
-        "how",
-        "when",
-        "where",
-        "why",
-        "whose",
-        "can",
-        "could",
-        "would",
-        "does",
-        "did",
-        "do",
-        "is",
-        "are",
-        "was",
-        "were",
-        "has",
-        "have",
-        "had",
-        "the",
-        "a",
-        "an",
-        "in",
-        "on",
-        "at",
-        "of",
-        "to",
-        "for",
-        "and",
-        "or",
-        "by",
-        "with",
-        "about",
-        "that",
-        "this",
-        "his",
-        "her",
-        "their",
-        "he",
-        "she",
-        "it",
-        "they",
-        "you",
-        "some",
-        "any",
-        "one",
-        "name",
-        "full",
-        "author",
-        "genre",
-        "born",
-        "writes",
-        "write",
-        "book",
-        "books",
-        "work",
-        "works",
-        "novel",
-        "novels",
-        "writing",
-        "career",
-        "life",
-        "father",
-        "mother",
-        "parents",
-        "star",
-        "wars",
-    }
+    _QUERY_KEEP = QUERY_STOPWORDS
 
     def __init__(
         self,
