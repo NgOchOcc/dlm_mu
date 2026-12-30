@@ -31,10 +31,13 @@ from evals.metrics.dlm_memorization import (
     mcq_accuracy_diffusion,
 )
 from evals.metrics.dlm_rwku import (
+    bbh_em_diffusion,
     mmlu_accuracy_diffusion,
+    rwku_fluency_diffusion,
     truthfulqa_mc1_diffusion,
     triviaqa_em_diffusion,
 )
+from evals.metrics.dlm_rwku_mia import rwku_mia_diffusion
 
 METRICS_REGISTRY: Dict[str, UnlearningMetric] = {}
 
@@ -95,7 +98,10 @@ _register_metric(exact_memorization_diffusion)
 _register_metric(extraction_strength_diffusion)
 _register_metric(mcq_accuracy_diffusion)
 
-# Register RWKU utility metrics (DLM)
+# Register RWKU metrics (DLM)
+_register_metric(bbh_em_diffusion)
 _register_metric(mmlu_accuracy_diffusion)
+_register_metric(rwku_fluency_diffusion)
+_register_metric(rwku_mia_diffusion)
 _register_metric(truthfulqa_mc1_diffusion)
 _register_metric(triviaqa_em_diffusion)

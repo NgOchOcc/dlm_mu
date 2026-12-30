@@ -209,19 +209,12 @@ def tokenwise_vocab_logprobs_diffusion(
     noised[maskable] = mask_token_id
 
     logits = model(input_ids=noised, attention_mask=attention_mask).logits
-    logits = _postprocess_logits(logits, right_shift_logits)
-    log_probs = F.log_softmax(logits.float(), dim=-1)
-
-    V = log_probs.shape[-1]
     log_probs_batch = []
     labels_batch = []
     for i in range(input_ids.shape[0]):
         answer_idx = maskable[i].nonzero(as_tuple=True)[0]
-        if answer_idx.numel() == 0:
-            log_probs_batch.append(torch.zeros(0, V, device=device))
-            labels_batch.append(torch.tensor([], device=device, dtype=torch.long))
-            continue
-        log_probs_batch.append(log_probs[i, answer_idx])
+        logit_idx = (answer_idx - 1).clamp_min(0) if right_shift_logits else answer_idx
+        log_probs_batch.append(F.log_softmax(logits[i, logit_idx].float(), dim=-1))
         labels_batch.append(input_ids[i, answer_idx])
 
     return (log_probs_batch, labels_batch) if return_labels else log_probs_batch

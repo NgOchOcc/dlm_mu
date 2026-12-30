@@ -59,6 +59,6 @@ class DiffusionMDU(DiffusionGD):
         divergence = (divergence * art["loss_weights"] * art["masked_mask"].to(divergence.dtype))
         forget_loss = self._normalize_token_nll(divergence, art["maskable_mask"], art["input_ids"].shape[0])
 
-        retain_loss = self.retain_nll(model, inputs["retain"])
+        retain_loss = self.optional_retain_loss(model, inputs)
         loss = self.gamma * forget_loss + self.alpha * retain_loss
         return (loss, art["outputs"]) if return_outputs else loss

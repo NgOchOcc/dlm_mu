@@ -1,0 +1,6 @@
+defaults:
+  - dlm_rwku
+  - _self_
+
+max_new_tokens: 256
+steps: 256

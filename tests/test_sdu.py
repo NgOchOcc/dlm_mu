@@ -1,4 +1,4 @@
-"""CPU checks for docs/selective_unlearning.md. Run with python tests/test_sdu.py."""
+"""CPU checks for diffusion unlearning. Run with python tests/test_sdu.py."""
 
 import importlib.util
 import json
@@ -35,6 +35,8 @@ with patch.dict(
 ):
     prefix = "trainer.dlm.unlearn."
     load(prefix + "base", MODULES / "base.py")
+    load(prefix + "gd", MODULES / "gd.py")
+    mdu = load(prefix + "mdu", MODULES / "mdu.py")
     mc = load(prefix + "query_importance", MODULES / "query_importance.py")
     load(prefix + "selective_unlearning", MODULES / "selective_unlearning.py")
     sdu = load(prefix + "sdu", MODULES / "sdu.py")
@@ -53,6 +55,36 @@ class TinyModel(torch.nn.Module):
         # Position- and context-dependent predictions, including at masked sites.
         x = (input_ids * attention_mask).sum(1, keepdim=True) + torch.arange(input_ids.size(1))
         return SimpleNamespace(logits=x[..., None] * self.weight * torch.arange(8))
+
+
+class MDUTest(unittest.TestCase):
+    def test_forget_only_and_retain_batches(self):
+        trainer = object.__new__(mdu.DiffusionMDU)
+        trainer.tau, trainer.eta, trainer.kl_direction = 0.5, 0.0, "forward"
+        trainer.alpha, trainer.gamma, trainer.vocab_size = 0.25, 1.0, 8
+        trainer.processing_class = SimpleNamespace(mask_token_id=0)
+        trainer._postprocess_outputs = lambda outputs: outputs
+        trainer._normalize_token_nll = lambda values, mask, _: values.sum() / mask.sum()
+        ids = torch.tensor([[1, 2]])
+        valid = torch.ones_like(ids)
+        answer = ids == 2
+        trainer.ref_model = TinyModel(0.1)
+        model = TinyModel(0.2)
+        outputs = model(ids, valid)
+        trainer._sample_and_denoise = lambda *args: {
+            "input_ids": ids, "noised_input_ids": ids, "attention_mask": valid,
+            "maskable_mask": answer, "masked_mask": answer, "loss_weights": valid,
+            "logits": outputs.logits, "outputs": outputs,
+        }
+        forget = {"input_ids": ids, "labels": ids.masked_fill(~answer, -100)}
+        with patch.object(trainer, "retain_nll", return_value=2.0) as retain_nll:
+            forget_only = trainer.compute_loss(model, {"forget": forget})
+            retain_nll.assert_not_called()
+            combined = trainer.compute_loss(model, {"forget": forget, "retain": forget})
+            retain_nll.assert_called_once_with(model, forget)
+        torch.testing.assert_close(combined, forget_only + 0.5)
+        combined.backward()
+        self.assertTrue(torch.isfinite(model.weight.grad))
 
 
 class SDUTest(unittest.TestCase):

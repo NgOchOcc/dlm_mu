@@ -1,5 +1,5 @@
 # @package eval.rwku_dlm.metrics.truthfulqa_mc1
-# RWKU utility: TruthfulQA MC1 (lowest-NLL choice; higher accuracy better).
+# RWKU utility: TruthfulQA MC1 and MC2 from masked answer-token scores.
 defaults:
   - ../../data/datasets@datasets: RWKU_truthfulqa
 

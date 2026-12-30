@@ -77,6 +77,10 @@ def main():
     )
     ap.add_argument("--dataset-path", default="locuslab/TOFU")
     ap.add_argument(
+        "--data-file", type=Path,
+        help="Local RWKU QA JSON. Uses the same strict max length as RWKU training.",
+    )
+    ap.add_argument(
         "--dataset-name",
         default="forget10",
         help="HF dataset config name (TOFU: forget10/forget05/forget01; MUSE: knowmem)",
@@ -127,6 +131,8 @@ def main():
     # the dataset index, which is assigned AFTER filtering, so precomputing on
     # the unfiltered split would misalign every entry.
     hf_args = {"name": args.dataset_name, "split": args.split, "path": args.dataset_path}
+    if args.data_file is not None:
+        hf_args = {"path": "json", "data_files": str(args.data_file.resolve()), "split": args.split}
     if args.filter_column is not None and args.filter_value is not None:
         hf_args["filter_column"] = args.filter_column
         hf_args["filter_value"] = args.filter_value
@@ -139,6 +145,7 @@ def main():
         answer_key=args.answer_key,
         answer_index=args.answer_index,
         max_length=args.max_length,
+        enforce_max_length=args.data_file is not None,
     )
 
     num_samples = args.num_samples if args.num_samples is not None else len(dataset)
@@ -162,8 +169,9 @@ def main():
         "meta": {
             "model_dir": args.model_dir,
             "tokenizer_dir": args.tokenizer_dir,
-            "dataset_path": args.dataset_path,
-            "dataset_name": args.dataset_name,
+            "dataset_path": hf_args["path"],
+            "dataset_name": hf_args.get("name"),
+            "data_file": hf_args.get("data_files"),
             "split": args.split,
             "question_key": args.question_key,
             "answer_key": args.answer_key,

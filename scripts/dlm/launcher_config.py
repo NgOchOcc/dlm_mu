@@ -57,6 +57,7 @@ def model(config, key):
     return {
         "MODEL": preset["name"],
         "MODEL_FAMILY": training["family"],
+        "MODEL_CHECKPOINT": profile["model_args"]["pretrained_model_name_or_path"],
         "MODEL_TOKENIZER": profile["tokenizer_args"]["pretrained_model_name_or_path"],
         "RIGHT_SHIFT": str(training["right_shift_logits"]),
         "LOSS_WEIGHT": training["loss_weight_type"],
