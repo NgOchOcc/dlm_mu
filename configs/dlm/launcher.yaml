@@ -1,0 +1,92 @@
+runtime:
+  nccl:
+    nvls_enable: 0
+    ib_disable: 1
+  accelerate:
+    offload: configs/accelerate/dlm_config.yaml
+    standard: configs/accelerate/dlm_config_nooffload.yaml
+    evaluation: configs/accelerate/eval_multigpu.yaml
+    port: 29600
+  trainer:
+    per_device_train_batch_size: 4
+    gradient_accumulation_steps: 4
+    ddp_find_unused_parameters: true
+
+models:
+  dream:
+    name: Dream-v0-Instruct-7B
+    gradient_checkpointing: true
+  llada:
+    name: LLaDA-8B-Instruct
+    gradient_checkpointing: false
+  llada1.5:
+    name: LLaDA-1.5
+    gradient_checkpointing: false
+  llada2.0:
+    name: LLaDA2.0-mini
+    gradient_checkpointing: true
+
+tofu_sft:
+  data:
+    split: retain100
+  trainer:
+    epochs: 50
+    effective_batch_size: 128
+    save_every_epochs: 5
+  experiment: finetune/tofu/dlm
+  checkpoints:
+    strategy: epoch
+    limit: 2
+    steps: 500
+    model_only: false
+
+tofu_unlearn:
+  experiment: unlearn/tofu/dlm
+  checkpoints:
+    strategy: "no"
+    limit: 2
+  splits:
+    unlearn90:
+      forget: forget10
+      retain: retain90
+      holdout: holdout10
+      epochs: 5
+    unlearn95:
+      forget: forget05
+      retain: retain95
+      holdout: holdout05
+      epochs: 10
+    unlearn99:
+      forget: forget01
+      retain: retain99
+      holdout: holdout01
+      epochs: 20
+  default_methods:
+    - DiffusionGA
+    - DiffusionNPO
+    - DiffusionSimNPO
+    - DiffusionWGA
+    - DiffusionBST
+    - DiffusionGD
+    - DiffusionMDU
+    - DiffusionSDU
+  methods:
+    DiffusionMDU:
+      experiment: unlearn/tofu/dlm_mdu
+    DiffusionBST:
+      experiment: unlearn/tofu/dlm_bst
+      forget_only: true
+    DiffusionSDU:
+      experiment: unlearn/tofu/dlm_sdu
+      forget_only: true
+    DiffusionWHP:
+      experiment: unlearn/tofu/dlm_whp
+      forget_only: true
+    DiffusionSelectiveUnlearning:
+      experiment: unlearn/tofu/dlm_selective_unlearning
+      forget_only: true
+
+tofu_eval:
+  full_split: retain90
+  overwrite: true
+  parallel_delay_seconds: 3
