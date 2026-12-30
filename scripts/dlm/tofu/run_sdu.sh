@@ -5,7 +5,7 @@ export PATH=/prj/corp/airesearch/lasvegas/vol11-scratch/nluu/miniconda3/envs/unl
 export HF_HOME=/prj/corp/airesearch/lasvegas/vol11-scratch/nluu/.cache/hf_cache
 export HF_DATASETS_OFFLINE="${HF_DATASETS_OFFLINE:-1}"
 
-MODEL="${MODEL:-dream}"
+MODEL_KEY="${MODEL:-dream}"
 GPUS="${GPUS:-0,1,2,3,4,5,6,7}"
 SPLIT="${SPLIT:-forget10}"
 TOPK="${TOPK:-25}"
@@ -21,32 +21,43 @@ case "$SELECTION" in
     *) echo "SDU_SELECTION must be hybrid or mc" >&2; exit 1 ;;
 esac
 
-run_split() {
-    local MASK_CACHE="saves/sdu_cache/${tag}_${MODEL}_${SPLIT}_topk${TOPK}_r${TRIALS}.json"
+source scripts/dlm/lib.sh
+dlm_config "$MODEL_KEY" "$GPUS"
 
-    if [[ ! -f "$MASK_CACHE" || "${OVERWRITE_CACHE:-0}" == 1 ]]; then
-        (
-            source scripts/dlm/lib.sh
-            dlm_config "$MODEL" "$GPUS"
-            tofu_split "$SPLIT"
-            CUDA_VISIBLE_DEVICES="${GPUS%%,*}" python scripts/dlm/sdu_precompute.py \
-                --model-dir "${START_MODEL:-$SFT_CKPT}" --tokenizer-dir "$MODEL_TOKENIZER" \
-                --model-family "$MODEL_FAMILY" --dataset-name "$FORGET" \
-                --selection "$SELECTION" --num-mc-trials "$TRIALS" --k-percent-query "$TOPK" --max-length 512 --out "$MASK_CACHE"
-        )
-    fi
+run_split() {
+    local cache="saves/sdu_cache/${tag}_${MODEL_KEY}_${SPLIT}_topk${TOPK}_r${TRIALS}.json"
+    local pair beta preserve suffix task epochs rebuild="${OVERWRITE_CACHE:-0}"
+    local UNLEARN_EPOCHS="${UNLEARN_EPOCHS:-}"
+    tofu_split "$SPLIT"
+    epochs="${EPOCHS:-}"
+    epochs="${epochs%%[ ,]*}"
+    epochs="${epochs:-$UNLEARN_EPOCHS}"
 
     for pair in "${params[@]}"; do
         read -r beta preserve <<< "$pair"
+        suffix="_${tag}_r${TRIALS}_topk${TOPK}_beta${beta}_queryfact${QUERY_FACT_WEIGHT}_preservation${preserve}${TASK_SUFFIX:-}"
+        task=$(TASK_SUFFIX="$suffix" tofu_task_name DiffusionSDU "$epochs")
+        if flag_on "${SKIP_DONE:-1}" && tofu_eval_complete "$task"; then
+            echo "[skip] $task already evaluated"
+            continue
+        fi
+
+        if [[ ! -f "$cache" || "$rebuild" == 1 ]]; then
+            CUDA_VISIBLE_DEVICES="${GPUS%%,*}" python scripts/dlm/sdu_precompute.py \
+                --model-dir "${START_MODEL:-$SFT_CKPT}" --tokenizer-dir "$MODEL_TOKENIZER" \
+                --model-family "$MODEL_FAMILY" --dataset-name "$FORGET" --selection "$SELECTION" \
+                --num-mc-trials "$TRIALS" --k-percent-query "$TOPK" --max-length 512 --out "$cache"
+            rebuild=0
+        fi
+
         echo "SDU $SELECTION $MODEL $SPLIT | beta=$beta preservation_weight=$preserve"
-        TASK_SUFFIX="_${tag}_r${TRIALS}_topk${TOPK}_beta${beta}_queryfact${QUERY_FACT_WEIGHT}_preservation${preserve}${TASK_SUFFIX:-}" \
-            bash scripts/dlm/tofu/unlearn.sh "$MODEL" "$GPUS" "$SPLIT" SDU \
-                trainer.method_args.selection="$SELECTION" \
+        SKIP_DONE=0 TASK_SUFFIX="$suffix" bash scripts/dlm/tofu/unlearn.sh "$MODEL_KEY" "$GPUS" "$SPLIT" SDU \
+            trainer.method_args.selection="$SELECTION" \
             trainer.method_args.beta="$beta" \
-                trainer.method_args.query_fact_weight="$QUERY_FACT_WEIGHT" \
-                trainer.method_args.preservation_weight="$preserve" \
-                trainer.method_args.mask_cache_path="$MASK_CACHE" \
-                "$@"
+            trainer.method_args.query_fact_weight="$QUERY_FACT_WEIGHT" \
+            trainer.method_args.preservation_weight="$preserve" \
+            trainer.method_args.mask_cache_path="$cache" \
+            "$@"
     done
 }
 
@@ -54,7 +65,7 @@ if [[ "${1:-}" == --sweep ]]; then
     shift
     # (beta, preservation_weight)
     params=("0 5" "1 0" "1 0.2" "1 0.5" "1 1" "1 2" "1 5" "1 10" "5 2" "5 5")
-    export SKIP_DONE="${SKIP_DONE:-1}" EPOCH_IN_NAME=1
+    export EPOCH_IN_NAME=1
 
     SPLIT=forget10 EPOCHS=10 run_split "$@"
     SPLIT=forget05 EPOCHS=20 run_split "$@"

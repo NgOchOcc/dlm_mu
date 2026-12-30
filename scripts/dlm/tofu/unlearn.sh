@@ -21,10 +21,8 @@ for index in "${!splits[@]}"; do
     tofu_split "${splits[$index]}"
     epochs="${epoch_overrides[$index]:-${requested_epochs:-$SPLIT_EPOCHS}}"
     for method in "${METHODS_LIST[@]}"; do
-        suffix="${TASK_SUFFIX:-}"
-        flag_on "${EPOCH_IN_NAME:-}" && suffix="${suffix}_${epochs}epochs"
-        task="${FORGET}/tofu_${MODEL}_${method}${suffix}"
-        if flag_on "${SKIP_DONE:-}" && [[ -f "${OUTPUT_ROOT}/eval/${task}/TOFU_SUMMARY.json" ]]; then
+        task=$(tofu_task_name "$method" "$epochs")
+        if flag_on "${SKIP_DONE:-}" && tofu_eval_complete "$task"; then
             echo "[skip] ${task} already evaluated" >&2
             continue
         fi

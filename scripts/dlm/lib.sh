@@ -236,6 +236,12 @@ method_setup() {
     return 0
 }
 
+tofu_eval_complete() {
+    local dir="${OUTPUT_ROOT:-saves}/eval/$1"
+    [[ -s "$dir/TOFU_SUMMARY.json" && -s "$dir/TOFU_EVAL.json" ]] &&
+        python scripts/dlm/tofu/eval_complete.py "$dir"
+}
+
 tofu_task_name() {
     local method=$1 epochs=$2
     local suffix="${TASK_SUFFIX:-}"
