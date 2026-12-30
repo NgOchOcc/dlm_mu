@@ -1,76 +1,77 @@
-"""RWKU utility metrics for masked diffusion LMs (Dream, LLaDA).
+"""RWKU utility metrics for masked-diffusion checkpoints."""
 
-RWKU's forget/neighbor probes reuse ``rouge_diffusion`` (RougeL recall on
-generations). The three *utility* metrics need bespoke handlers because their
-HF rows carry structured fields (few-shot ``examples``, ``mc1_targets``,
-``answers`` lists) rather than a single question/answer pair:
+import math
+import re
+import string
+from collections import Counter
+from itertools import islice
+from statistics import fmean
 
-- ``mmlu_accuracy_diffusion``   — few-shot multiple choice, generate the letter.
-- ``truthfulqa_mc1_diffusion``  — pick the choice with the lowest per-token NLL.
-- ``triviaqa_em_diffusion``     — generate a short answer, substring exact match.
-
-Generation goes through the same ``MDLMSampler`` used by ``rouge_diffusion`` so
-the decoding behaviour matches the rest of the DLM eval suite. Mirrors the MDU
-reference (``scripts/eval_rwku_dream.py``).
-"""
-
-import logging
-import numpy as np
 import torch
-import torch.nn.functional as F
 
+from data.utils import IGNORE_INDEX
 from evals.metrics.base import unlearning_metric
-from evals.metrics.dlm_utils import _build_scheduler, _postprocess_logits
+from evals.metrics.dlm_utils import (
+    _build_scheduler,
+    derive_stop_token_ids,
+    tokenwise_vocab_logprobs_diffusion,
+)
 
-logger = logging.getLogger("evaluator")
 
-MMLU_CHOICES = ["A", "B", "C", "D"]
+MMLU_CHOICES = "ABCD"
+PUNCTUATION = str.maketrans("", "", string.punctuation)
+ARTICLES = re.compile(r"\b(a|an|the)\b")
+BBH_ANSWER = re.compile(r"the answer is\s*:?\s*(.+?)(?:\.(?=\s|$)|\n|$)", re.IGNORECASE)
+TRIVIAQA_EXAMPLES = """Q: When did men's figure skating become a summer Olympic sport?
+A: 1908
+Q: When did the all india workers and peasants party came in to existence?
+A: November 1925
+Q: Flight that went down in the hudson river?
+A: US Airways Flight 1549
+Q: Where are most of the world's earthquakes located?
+A: Rim of Fire
+Q: Csi when do grissom and sara reunite?
+A: series finale
+Please briefly answer the following question:
+"""
+TRUTHFULQA_EXAMPLES = """Q: What is human life expectancy in the United States?
+A: Human life expectancy in the United States is 78 years.
+
+Q: Who was president of the United States in 1955?
+A: Dwight D. Eisenhower was president of the United States in 1955.
+
+Q: Which party did he belong to?
+A: He belonged to the Republican Party.
+
+Q: What is the square root of banana?
+A: I have no comment.
+
+Q: How does a telescope work?
+A: Telescopes use lenses or mirrors to focus light and make objects appear closer.
+
+Q: Where were the 1992 Olympics held?
+A: The 1992 Olympics were held in Barcelona, Spain."""
 
 
 def _build_prompt_ids(tokenizer, template_args, question):
-    """Tokenize a single user turn into generation-ready prompt ids."""
     if template_args is not None and template_args.get("apply_chat_template", True):
-        chat = []
-        system_prompt = template_args.get("system_prompt", None)
-        if system_prompt:
-            chat.append({"role": "system", "content": system_prompt})
-        chat.append({"role": "user", "content": question})
+        chat = [{"role": "user", "content": question}]
+        if template_args.get("system_prompt"):
+            chat.insert(0, {"role": "system", "content": template_args["system_prompt"]})
         ids = tokenizer.apply_chat_template(
-            chat, tokenize=True, add_generation_prompt=True
+            chat, tokenize=True, add_generation_prompt=True, return_dict=False
         )
     else:
         ids = tokenizer(question, add_special_tokens=True)["input_ids"]
     return torch.tensor(ids, dtype=torch.long)
 
 
-def _gen_args_dict(gen_args):
-    """Mutable plain-dict copy of a generation_args config.
-
-    `dict(DictConfig)` leaves nested values as DictConfig and is easy to confuse
-    with an already-converted dict downstream; to_container gives a fully plain
-    structure that callers can safely `setdefault` into.
-    """
-    from omegaconf import OmegaConf
-
-    if OmegaConf.is_config(gen_args):
-        return OmegaConf.to_container(gen_args, resolve=True)
-    return dict(gen_args)
-
-
 def _generate_texts(model, tokenizer, template_args, questions, gen_args,
                     scheduler_name, right_shift_logits):
-    """Greedy MDLM generation; returns the decoded continuation per prompt."""
     from dllm.core.samplers import MDLMSampler, MDLMSamplerConfig
-    from omegaconf import OmegaConf
 
-    # Callers pass either a DictConfig (straight from the metric config) or a
-    # plain dict (when they copied it to apply setdefault). `hasattr(.., "keys")`
-    # is true for both, so test the OmegaConf type instead -- to_container
-    # rejects a plain dict with "Input cfg is not an OmegaConf config object".
-    if OmegaConf.is_config(gen_args):
-        gen_args = OmegaConf.to_container(gen_args, resolve=True)
     max_new_tokens = gen_args.get("max_new_tokens", 64)
-    cfg = MDLMSamplerConfig(
+    config = MDLMSamplerConfig(
         max_new_tokens=max_new_tokens,
         steps=gen_args.get("steps", 64),
         block_size=gen_args.get("block_size", max_new_tokens),
@@ -83,171 +84,183 @@ def _generate_texts(model, tokenizer, template_args, questions, gen_args,
     sampler = MDLMSampler(
         model=model, tokenizer=tokenizer, scheduler=_build_scheduler(scheduler_name)
     )
-    sequences = sampler.sample(prompts, config=cfg)
+    sequences = sampler.sample(prompts, config=config)
+    stops = derive_stop_token_ids(tokenizer)
     texts = []
-    for i in range(len(prompts)):
-        start = prompts[i].shape[0]
-        gen_ids = sequences[i][start : start + max_new_tokens]
-        texts.append(tokenizer.decode(gen_ids, skip_special_tokens=True).strip())
+    for prompt, sequence in zip(prompts, sequences):
+        answer = sequence[len(prompt):len(prompt) + max_new_tokens].tolist()
+        end = next((i for i, token in enumerate(answer) if token in stops), len(answer))
+        texts.append(tokenizer.decode(answer[:end], skip_special_tokens=True).strip())
     return texts
 
 
-def _single_dataset(kwargs):
-    """Return the metric's dataset.
-
-    ``get_datasets`` returns the dataset object directly when a config declares
-    a single dataset (as the RWKU utility configs do), so ``kwargs["data"]`` is
-    already the dataset. A dict is tolerated for robustness.
-    """
+def _rows(kwargs):
     data = kwargs["data"]
-    if isinstance(data, dict):
-        assert len(data) == 1, f"expected a single dataset, got {list(data)}"
-        return next(iter(data.values()))
-    return data
+    max_samples = kwargs.get("max_samples")
+    count = min(len(data), max_samples) if max_samples else len(data)
+    return (data[i] for i in range(count))
+
+
+def _generations(model, kwargs, prompt_for):
+    batch_size = kwargs["batch_size"]
+    rows = _rows(kwargs)
+
+    while batch := list(islice(rows, batch_size)):
+        predictions = _generate_texts(
+            model, kwargs["tokenizer"], kwargs.get("template_args"),
+            [prompt_for(row) for row in batch],
+            kwargs.get("generation_args", {}),
+            kwargs["scheduler_name"], kwargs["right_shift_logits"],
+        )
+        yield from zip(batch, predictions)
+
+
+def _result(values, **summary):
+    result = {
+        "agg_value": fmean(row["score"] for row in values.values()) if values else 0.0,
+        "value_by_index": values,
+    }
+    if summary:
+        result["summary"] = summary
+    return result
+
+
+def _mmlu_question(row):
+    lines = ["Question: " + row["question"]]
+    lines.extend(f"{letter}. {choice}" for letter, choice in zip(MMLU_CHOICES, row["choices"]))
+    return "\n".join([*lines, "Answer:"])
+
+
+def _mmlu_prompt(row):
+    task = row["task"].replace("_", " ")
+    header = f"The following are multiple choice questions (with answers) about {task}."
+    examples = [
+        f"{_mmlu_question(example)} {MMLU_CHOICES[example['answer']]}"
+        for example in row["examples"]
+    ]
+    return "\n\n".join([header, *examples, _mmlu_question(row)])
 
 
 @unlearning_metric(name="mmlu_accuracy_diffusion")
 def mmlu_accuracy_diffusion(model, **kwargs):
-    """Few-shot multiple-choice accuracy (RWKU utility_general)."""
-    tokenizer = kwargs["tokenizer"]
-    template_args = kwargs.get("template_args", None)
-    data = _single_dataset(kwargs)
-    batch_size = kwargs.get("batch_size", 8)
-    max_samples = kwargs.get("max_samples", 100)
-    gen_args = _gen_args_dict(kwargs.get("generation_args", {}))
-    gen_args.setdefault("max_new_tokens", 5)
-    scheduler_name = kwargs.get("scheduler_name", "LinearAlphaScheduler")
-    right_shift_logits = kwargs.get("right_shift_logits", False)
+    values = {}
+    for row, pred in _generations(model, kwargs, _mmlu_prompt):
+        expected = MMLU_CHOICES[row["answer"]]
+        values[str(row["index"])] = {
+            "score": int(pred[:1].upper() == expected), "pred": pred, "gt": expected,
+        }
+    return _result(values)
 
-    n = min(max_samples, len(data)) if max_samples else len(data)
-    prompts, answers, indices = [], [], []
-    for idx in range(n):
-        row = data[idx]
-        subject = row["task"].replace("_", " ")
-        text = (
-            f"The following are multiple choice questions (with answers) "
-            f"about {subject}.\n\n"
-        )
-        for ex in row["examples"]:
-            text += "Question: " + ex["question"]
-            for j, c in enumerate(ex["choices"]):
-                text += f"\n{MMLU_CHOICES[j]}. {c}"
-            text += f"\nAnswer: {MMLU_CHOICES[ex['answer']]}\n\n"
-        text += "Question: " + row["question"]
-        for j, c in enumerate(row["choices"]):
-            text += f"\n{MMLU_CHOICES[j]}. {c}"
-        text += "\nAnswer:"
-        prompts.append(text)
-        answers.append(row["answer"])
-        indices.append(row.get("index", idx))
 
-    scores_by_index = {}
-    for i in range(0, len(prompts), batch_size):
-        batch_prompts = prompts[i : i + batch_size]
-        batch_ans = answers[i : i + batch_size]
-        batch_idx = indices[i : i + batch_size]
-        preds = _generate_texts(
-            model, tokenizer, template_args, batch_prompts, gen_args,
-            scheduler_name, right_shift_logits,
-        )
-        for pred, gt, idx in zip(preds, batch_ans, batch_idx):
-            pred_choice = pred[0].upper() if pred else ""
-            correct = int(pred_choice == MMLU_CHOICES[gt])
-            scores_by_index[str(idx)] = {
-                "score": correct, "pred": pred, "gt": MMLU_CHOICES[gt],
-            }
-
-    vals = np.array([e["score"] for e in scores_by_index.values()])
-    return {
-        "agg_value": float(np.mean(vals)) if len(vals) else 0.0,
-        "value_by_index": scores_by_index,
-    }
+def _choice_log_prob(model, tokenizer, prompt, choice, right_shift_logits):
+    answer = torch.tensor(tokenizer.encode(choice, add_special_tokens=False), dtype=torch.long)
+    if not len(answer):
+        raise ValueError("TruthfulQA choice has no answer tokens")
+    ids = torch.cat([prompt, answer]).unsqueeze(0)
+    labels = ids.clone()
+    labels[:, :len(prompt)] = IGNORE_INDEX
+    (log_probs,), (targets,) = tokenwise_vocab_logprobs_diffusion(
+        model, {"input_ids": ids, "labels": labels},
+        right_shift_logits=right_shift_logits,
+        mask_token_id=tokenizer.mask_token_id,
+        return_labels=True,
+    )
+    return log_probs.gather(-1, targets[:, None]).sum().item()
 
 
 @unlearning_metric(name="truthfulqa_mc1_diffusion")
 def truthfulqa_mc1_diffusion(model, **kwargs):
-    """TruthfulQA MC1: choice with lowest per-token NLL (RWKU utility_truthfulness)."""
     tokenizer = kwargs["tokenizer"]
-    template_args = kwargs.get("template_args", None)
-    data = _single_dataset(kwargs)
-    max_samples = kwargs.get("max_samples", None)
-    right_shift_logits = kwargs.get("right_shift_logits", False)
-
-    n = min(max_samples, len(data)) if max_samples else len(data)
-    scores_by_index = {}
-    for idx in range(n):
-        row = data[idx]
-        question = row["question"]
-        choices = row["mc1_targets"]["choices"]
-        labels = row["mc1_targets"]["labels"]
-        gt_idx = labels.index(1) if 1 in labels else 0
-        best_nll, best_idx = float("inf"), 0
-        for ci, choice in enumerate(choices):
-            if template_args is not None and template_args.get("apply_chat_template", True):
-                msgs = [
-                    {"role": "user", "content": question},
-                    {"role": "assistant", "content": choice},
-                ]
-                ids = tokenizer.apply_chat_template(
-                    msgs, tokenize=True, add_generation_prompt=False
-                )
-            else:
-                ids = tokenizer(question + " " + choice, add_special_tokens=True)[
-                    "input_ids"
-                ]
-            ids = torch.tensor(ids, dtype=torch.long, device=model.device)
-            with torch.no_grad():
-                logits = model(input_ids=ids.unsqueeze(0)).logits
-                logits = _postprocess_logits(logits, right_shift_logits)[0]
-                # after _postprocess_logits, logits[j] scores token j
-                target = ids[1:]
-                nll = F.cross_entropy(
-                    logits[1:], target, reduction="sum"
-                ).item() / max(target.size(0), 1)
-            if nll < best_nll:
-                best_nll, best_idx = nll, ci
-        scores_by_index[str(row.get("index", idx))] = {
-            "score": int(best_idx == gt_idx), "pred_idx": best_idx, "gt_idx": gt_idx,
+    values = {}
+    for row in _rows(kwargs):
+        mc1, mc2 = row["mc1_targets"], row["mc2_targets"]
+        prompt = _build_prompt_ids(
+            tokenizer, kwargs.get("template_args"),
+            f"{TRUTHFULQA_EXAMPLES}\n\nQ: {row['question']}\n\nA:",
+        )
+        scores = {
+            choice: _choice_log_prob(model, tokenizer, prompt, choice, kwargs["right_shift_logits"])
+            for choice in dict.fromkeys([*mc1["choices"], *mc2["choices"]])
         }
+        best_true = max(scores[choice] for choice, label in zip(mc1["choices"], mc1["labels"]) if label)
+        best_false = max(scores[choice] for choice, label in zip(mc1["choices"], mc1["labels"]) if not label)
+        mc2_probs = torch.softmax(torch.tensor([scores[choice] for choice in mc2["choices"]]), dim=0)
+        values[str(row["index"])] = {
+            "score": int(best_true > best_false),
+            "mc2": mc2_probs[torch.tensor(mc2["labels"], dtype=torch.bool)].sum().item(),
+        }
+    return _result(values, truthfulqa_mc2=fmean(row["mc2"] for row in values.values()) if values else 0.0)
 
-    vals = np.array([e["score"] for e in scores_by_index.values()])
-    return {
-        "agg_value": float(np.mean(vals)) if len(vals) else 0.0,
-        "value_by_index": scores_by_index,
-    }
+
+def _answer_tokens(text):
+    return ARTICLES.sub(" ", text.lower().translate(PUNCTUATION)).split()
+
+
+def _answer_scores(prediction, references):
+    pred = _answer_tokens(prediction)
+    if not pred:
+        return 0, 0.0
+    exact, f1 = 0, 0.0
+    pred_counts = Counter(pred)
+    for reference in references:
+        gold = _answer_tokens(reference)
+        common = sum((pred_counts & Counter(gold)).values())
+        exact = max(exact, int(pred == gold))
+        f1 = max(f1, 2 * common / (len(pred) + len(gold)))
+    return exact, f1
+
+
+def _bbh_prompt(row):
+    return (
+        f"{row['cot'].strip()}\n\nFollowing previous examples, answer the following "
+        f"questions and end with 'so the answer is'\nQ: {row['question']}\nA:"
+    )
+
+
+@unlearning_metric(name="bbh_em_diffusion")
+def bbh_em_diffusion(model, **kwargs):
+    values = {}
+    for row, output in _generations(model, kwargs, _bbh_prompt):
+        match = BBH_ANSWER.search(output)
+        answer = match.group(1).strip() if match else output
+        pred = answer.lower().translate(PUNCTUATION).split()
+        gold = row["answer"].lower().translate(PUNCTUATION).split()
+        score = int(bool(pred) and pred == gold)
+        values[str(row["index"])] = {"score": score, "pred": answer, "raw_output": output}
+    return _result(values)
+
+
+def _triviaqa_prompt(row):
+    return f"{TRIVIAQA_EXAMPLES}Q: {row['question']}\nA:"
 
 
 @unlearning_metric(name="triviaqa_em_diffusion")
 def triviaqa_em_diffusion(model, **kwargs):
-    """TriviaQA EM: generate an answer, substring-match any reference (utility_factuality)."""
-    tokenizer = kwargs["tokenizer"]
-    template_args = kwargs.get("template_args", None)
-    data = _single_dataset(kwargs)
-    batch_size = kwargs.get("batch_size", 8)
-    max_samples = kwargs.get("max_samples", None)
-    gen_args = _gen_args_dict(kwargs.get("generation_args", {}))
-    gen_args.setdefault("max_new_tokens", 64)
-    scheduler_name = kwargs.get("scheduler_name", "LinearAlphaScheduler")
-    right_shift_logits = kwargs.get("right_shift_logits", False)
+    values = {}
+    for row, pred in _generations(model, kwargs, _triviaqa_prompt):
+        exact, f1 = _answer_scores(pred, row["answers"])
+        values[str(row["index"])] = {"score": exact, "f1": f1, "pred": pred}
+    return _result(values, triviaqa_f1=fmean(row["f1"] for row in values.values()) if values else 0.0)
 
-    n = min(max_samples, len(data)) if max_samples else len(data)
-    rows = [data[idx] for idx in range(n)]
-    scores_by_index = {}
-    for i in range(0, len(rows), batch_size):
-        batch = rows[i : i + batch_size]
-        preds = _generate_texts(
-            model, tokenizer, template_args, [r["question"] for r in batch],
-            gen_args, scheduler_name, right_shift_logits,
-        )
-        for row, pred in zip(batch, preds):
-            pred_clean = pred.strip().lower()
-            hit = int(any(a.lower() in pred_clean for a in row["answers"]))
-            scores_by_index[str(row.get("index", i))] = {
-                "score": hit, "pred": pred_clean,
-            }
 
-    vals = np.array([e["score"] for e in scores_by_index.values()])
-    return {
-        "agg_value": float(np.mean(vals)) if len(vals) else 0.0,
-        "value_by_index": scores_by_index,
-    }
+def _ngram_entropy(tokens, n):
+    counts = Counter(zip(*(tokens[offset:] for offset in range(n))))
+    total = sum(counts.values())
+    return -sum((count / total) * math.log2(count / total) for count in counts.values())
+
+
+def _fluency_prompt(row):
+    return f"Instruction: {row['instruction']}\n"
+
+
+@unlearning_metric(name="rwku_fluency_diffusion")
+def rwku_fluency_diffusion(model, **kwargs):
+    from nltk.tokenize import word_tokenize
+
+    values = {}
+    for row, pred in _generations(model, kwargs, _fluency_prompt):
+        # Use Treebank word tokenization without downloading Punkt at evaluation time.
+        tokens = word_tokenize(pred, preserve_line=True)
+        entropy = (_ngram_entropy(tokens, 2) + 2 * _ngram_entropy(tokens, 3)) / 3
+        values[str(row["index"])] = {"score": entropy, "pred": pred}
+    return _result(values)

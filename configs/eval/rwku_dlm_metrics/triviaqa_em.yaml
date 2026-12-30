@@ -1,5 +1,5 @@
 # @package eval.rwku_dlm.metrics.triviaqa_em
-# RWKU utility: TriviaQA generation exact-match (substring; higher better).
+# RWKU utility: normalized exact match and token F1 against answer aliases.
 defaults:
   - ../../data/datasets@datasets: RWKU_triviaqa
   - ../../generation@generation_args: dlm_rwku

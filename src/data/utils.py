@@ -1,4 +1,5 @@
 import os
+from collections.abc import Sequence
 
 import torch
 import datasets
@@ -64,7 +65,10 @@ def load_hf_dataset(path, filter_column=None, filter_value=None, **kwargs):
     # = null) to evaluate the full test set.
     if filter_column is None or filter_value is None:
         return dataset
-    accepted = set(filter_value if isinstance(filter_value, (list, tuple)) else [filter_value])
+    if isinstance(filter_value, Sequence) and not isinstance(filter_value, (str, bytes)):
+        accepted = set(filter_value)
+    else:
+        accepted = {filter_value}
     if filter_column not in dataset.column_names:
         raise ValueError(
             f"filter_column '{filter_column}' not in {path} columns {dataset.column_names}"
@@ -85,6 +89,7 @@ def preprocess_chat_instance(
     response_msgs: Union[List[str], str],
     max_length: int,
     predict_with_generate: bool = False,
+    enforce_max_length: bool = False,
 ) -> Dict[str, torch.Tensor]:
     """Preprocesses a chat instance for training or generation.
     When in training, both the returned `input_ids` and `labels` cover the entire conversation.
@@ -103,6 +108,7 @@ def preprocess_chat_instance(
         response_msgs (Union[List[str], str]): List of response messages or a single response message string.
         max_length (int): Maximum sequence length after tokenization.
         predict_with_generate (bool, optional): Whether to prepare inputs for generation.
+        enforce_max_length (bool, optional): Cap the rendered chat and require at least one response token.
 
     Returns:
         Dict[str, torch.Tensor]: A dictionary containing 'input_ids', 'labels', and 'attention_mask' tensors for model input.
@@ -124,10 +130,6 @@ def preprocess_chat_instance(
         date_info = {"date_string": date_str} if date_str is not None else {}
         chat_ids = tokenizer.apply_chat_template(
             chat, tokenize=True, add_generation_prompt=False, **date_info
-        )
-        # all except last response are in-context examples
-        wrapped_prompt = tokenizer.apply_chat_template(
-            chat[:-1], tokenize=False, add_generation_prompt=True, **date_info
         )
         prompt_ids = tokenizer.apply_chat_template(
             chat[:-1], tokenize=True, add_generation_prompt=True, **date_info
@@ -176,6 +178,11 @@ def preprocess_chat_instance(
 
     if chat_ids[-1] != tokenizer.eos_token_id:
         chat_ids += [tokenizer.eos_token_id]
+
+    if enforce_max_length:
+        chat_ids = chat_ids[:max_length]
+        if len(prompt_ids) >= len(chat_ids):
+            raise ValueError(f"Chat prompt leaves no response tokens at max_length={max_length}")
 
     len_matched = len(prompt_ids)
 

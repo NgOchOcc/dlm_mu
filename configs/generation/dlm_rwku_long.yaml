@@ -1,0 +1,7 @@
+# RWKU BBH chain of thought (exemplar CoT median 200, p95 443 tokens). Keep steps = max_new_tokens.
+defaults:
+  - dlm_rwku
+  - _self_
+
+max_new_tokens: 512
+steps: 512

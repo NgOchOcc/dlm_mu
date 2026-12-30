@@ -16,6 +16,7 @@ class QADataset(Dataset):
         max_length=512,
         predict_with_generate=False,
         answer_index=None,
+        enforce_max_length=False,
     ):
         super(QADataset, self).__init__()
         self.tokenizer = tokenizer
@@ -35,6 +36,7 @@ class QADataset(Dataset):
         self.question_key = question_key
         self.answer_key = answer_key
         self.predict_with_generate = predict_with_generate
+        self.enforce_max_length = enforce_max_length
         # When the answer column holds a list of candidates (e.g. RWKU
         # `train_pair_llama3.response` = [negative, positive]), `answer_index`
         # picks one so training sees a single string. Left None, a list answer
@@ -57,6 +59,7 @@ class QADataset(Dataset):
             response_msgs,
             self.max_length,
             self.predict_with_generate,
+            enforce_max_length=self.enforce_max_length,
         )
         item_dct = {
             "input_ids": tokenized_data["input_ids"],

@@ -71,6 +71,7 @@ def main():
         "--split", default="train",
         help="HF dataset split (TOFU: train; MUSE knowmem: forget_qa/retain_qa)",
     )
+    ap.add_argument("--data-file", default=None, help="local JSON question/answer file; replaces --dataset-path/name/split")
     ap.add_argument("--question-key", default="question")
     ap.add_argument("--answer-key", default="answer")
     ap.add_argument("--filter-column", default=None)
@@ -116,6 +117,8 @@ def main():
     # the dataset index, which is assigned AFTER filtering, so precomputing on
     # the unfiltered split would misalign every entry.
     hf_args = {"name": args.dataset_name, "split": args.split, "path": args.dataset_path}
+    if args.data_file:
+        hf_args = {"path": "json", "data_files": args.data_file, "split": "train"}
     if args.filter_column is not None and args.filter_value is not None:
         hf_args["filter_column"] = args.filter_column
         hf_args["filter_value"] = args.filter_value

@@ -1,0 +1,7 @@
+RWKU_mia_retain:
+  handler: RWKURawDataset
+  args:
+    hf_args:
+      path: jinzhuoran/RWKU
+      name: mia_retain
+      split: test

@@ -1,5 +1,4 @@
-# RWKU utility: TriviaQA generation EM (utility_factuality). Substring match
-# against any reference; higher is better. Rows carry `answers` (list).
+# RWKU utility: TriviaQA (utility_factuality). Rows carry answer aliases.
 RWKU_triviaqa:
   handler: RWKURawDataset
   args:
