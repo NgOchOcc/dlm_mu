@@ -79,10 +79,10 @@ load_subjects() {
 # "Prince Harry, Duke of Sussex" -> "Prince_Harry_Duke_of_Sussex"
 slug() { echo "$1" | tr -cs '[:alnum:]' '_' | sed 's/^_//; s/_$//'; }
 
-# eval/{dataset}/{model_method}/{setting}/{NN_entity}
+# saves/eval/{dataset}/{model_method}/{setting}/{NN_entity}
 eval_dir() {
     local model_method=$1 setting=$2 idx=$3 subject=$4
-    printf 'eval/RWKU/%s/%s/%d_%s' "$model_method" "$setting" "$idx" "$(slug "$subject")"
+    printf 'saves/eval/RWKU/%s/%s/%d_%s' "$model_method" "$setting" "$idx" "$(slug "$subject")"
 }
 
 rwku_eval() {

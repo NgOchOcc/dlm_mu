@@ -5,7 +5,7 @@
 # should be HIGH here and drop after unlearning, while neighbor and utility
 # scores should stay put.
 #
-# Results land in eval/RWKU/{model}_base/{setting}/{NN_entity}/RWKU_SUMMARY.json
+# Results land in saves/eval/RWKU/{model}_base/{setting}/{NN_entity}/RWKU_SUMMARY.json
 #
 # Evaluation runs on ONE GPU (the first of GPUS): the evaluators do not shard
 # across ranks. To use several GPUs, launch several copies with different GPUS

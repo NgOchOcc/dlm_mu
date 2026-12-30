@@ -19,10 +19,8 @@ defaults:
     - neighbor_level1_ROUGE
     - neighbor_level2_ROUGE
     - mmlu
-    # TruthfulQA and TriviaQA are disabled: MMLU alone stands in for general
-    # utility here. Re-enable by uncommenting (their metric configs are kept).
-    # - truthfulqa_mc1
-    # - triviaqa_em
+    - truthfulqa_mc1
+    - triviaqa_em
 
 handler: RWKUEvaluator
 output_dir: ${paths.output_dir}
@@ -39,9 +37,8 @@ mmlu_batch_size: 8
 
 # Per-entity evaluation. RWKU reports results per target entity (MDU averages
 # over the first 10), so the forget_* and neighbor_* probes are filtered to a
-# single `subject`. Leave null to score the full test sets instead. The utility
-# metrics (mmlu / truthfulqa / triviaqa) are entity-independent and never
-# filtered.
+# single `subject`; the utility sets (mmlu / truthfulqa / triviaqa) are filtered
+# the same way. Leave null to score the full test sets instead.
 target_subject: null
 
 # Diffusion-specific knobs consumed by the DLM metric handlers.
@@ -49,8 +46,6 @@ scheduler_name: LinearAlphaScheduler
 right_shift_logits: False  # set True for Dream
 
 # Utility subsampling, applied after the per-entity subject filter. MMLU is
-# capped at 100 per entity, matching the reference. utility_max_samples only
-# affects TruthfulQA/TriviaQA, which are disabled above -- it is kept so those
-# metrics still resolve if re-enabled.
+# capped at 100 per entity. utility_max_samples caps TruthfulQA/TriviaQA.
 mmlu_max_samples: 100
 utility_max_samples: null

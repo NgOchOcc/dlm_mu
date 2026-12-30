@@ -36,7 +36,7 @@ def entity_sort_key(name):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default="eval/RWKU")
+    ap.add_argument("--root", default="saves/eval/RWKU")
     ap.add_argument("--setting", default="train_v1")
     ap.add_argument("--per-entity", action="store_true",
                     help="also print each entity's scores, not just the mean")

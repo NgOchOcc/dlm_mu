@@ -8,7 +8,7 @@
 #
 # For each method, all entities are trained and evaluated before moving to the
 # next method. Results land in
-#   eval/RWKU/{model}_{Method}/{setting}/{NN_entity}/RWKU_SUMMARY.json
+#   saves/eval/RWKU/{model}_{Method}/{setting}/{NN_entity}/RWKU_SUMMARY.json
 #
 # Training and evaluation both run on ONE GPU, named by the second argument.
 # To use several GPUs, launch several copies of this script -- one per device --
@@ -112,7 +112,7 @@ run_one() {
         local cache; cache=$(sdu_cache_for "$subject")
         extra+=("trainer.method_args.mask_cache_path=${cache}"
                 "trainer.method_args.beta=${SDU_BETA:-1.0}"
-                "trainer.method_args.beta_power=${SDU_BETA_POWER:-3.0}"
+                "trainer.method_args.beta_power=${SDU_BETA_POWER:-0.0}"
                 "trainer.method_args.beta_t_min=${SDU_BETA_T_MIN:-0.1}"
                 "trainer.method_args.query_fact_weight=${SDU_QUERY_FACT_WEIGHT:-1.0}"
                 "trainer.method_args.preservation_weight=${SDU_PRESERVATION_WEIGHT:-0.2}")

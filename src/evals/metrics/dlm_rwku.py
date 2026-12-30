@@ -199,9 +199,10 @@ def truthfulqa_mc1_diffusion(model, **kwargs):
             with torch.no_grad():
                 logits = model(input_ids=ids.unsqueeze(0)).logits
                 logits = _postprocess_logits(logits, right_shift_logits)[0]
+                # after _postprocess_logits, logits[j] scores token j
                 target = ids[1:]
                 nll = F.cross_entropy(
-                    logits[:-1], target, reduction="sum"
+                    logits[1:], target, reduction="sum"
                 ).item() / max(target.size(0), 1)
             if nll < best_nll:
                 best_nll, best_idx = nll, ci
