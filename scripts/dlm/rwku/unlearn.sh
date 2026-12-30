@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Per-entity RWKU unlearning, matching the MDU reference setting: no SFT stage,
-# forget-only (no retain term), lr 1e-5, per-device batch 4. SDU trains for 10
+# forget-only (no retain term), lr 1e-5, per-device batch 2. SDU trains for 10
 # epochs and every other method for 1 (SDU_EPOCHS / UNLEARN_EPOCHS). One
 # training run per target entity -- RWKU's own evaluation filters every forget
 # and neighbor probe by `subject`, so a checkpoint that forgot all entities at
@@ -59,8 +59,8 @@ epochs_for() {
     esac
 }
 LR="${UNLEARN_LR:-1e-5}"
-BS="${UNLEARN_BS:-4}"
-ACCUM="${UNLEARN_ACCUM:-8}"
+BS="${UNLEARN_BS:-2}"
+ACCUM="${UNLEARN_ACCUM:-16}"
 BASE_CKPT=$(rwku_base_ckpt)
 
 IFS=',' read -ra RAW_METHODS <<< "${METHODS:-SDU,GA,WGA,SimNPO,NPO}"
@@ -170,7 +170,7 @@ for method in "${METHOD_LIST[@]}"; do
     for subject in "${RWKU_SUBJECTS[@]}"; do
         idx=$((idx + 1))
         outdir=$(eval_dir "${MODEL_KEY}_${tagged_method}" "$SETTING" "$idx" "$subject")
-        task="rwku_${MODEL}_${tagged_method}_$(slug "$subject")"
+        task="rwku/${MODEL}_${tagged_method}_$(slug "$subject")"
         label="[$idx/${#RWKU_SUBJECTS[@]}] ${tagged_method} / ${subject}"
 
         if [[ -f "$outdir/.done" ]] && ! flag_on "${OVERWRITE:-0}"; then
