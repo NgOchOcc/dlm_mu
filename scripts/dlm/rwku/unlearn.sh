@@ -18,11 +18,11 @@
 #   scripts/dlm/rwku/unlearn.sh dream 2
 #   METHODS=SDU,GA scripts/dlm/rwku/unlearn.sh llada1.5 0
 #   NUM_SUBJECTS=3 scripts/dlm/rwku/unlearn.sh llada1.5 0
-#   DELETE_CKPT=1 scripts/dlm/rwku/unlearn.sh llada1.5 0  # free ckpts after eval
+#   DELETE_CKPT=0 scripts/dlm/rwku/unlearn.sh llada1.5 0  # keep ckpts after eval
 #
 # RUN_TAG suffixes the method label used for checkpoints/eval dirs (but not the
 # real trainer), so several hyperparameter variants of the same method can run
-# side by side without colliding -- see selective_sweep.sh.
+# side by side without colliding -- see run_sdu.sh and sweep_sdu.sh.
 #   SDU_PRESERVATION_WEIGHT=2 RUN_TAG=pr2 METHODS=SDU scripts/dlm/rwku/unlearn.sh dream 0
 set -euo pipefail
 # Run from the repository root. The job runner starts the script there and
@@ -75,14 +75,10 @@ done
 
 # SDU reads its query mask from an offline Monte Carlo cache. The cache is keyed
 # by dataset index, assigned AFTER the subject filter, so each entity needs its
-# own cache built with that same filter. RUN_TAG is folded into the filename too:
-# without it, parallel sweep configs sharing a subject would race to read/write
-# the same cache file (the cache only depends on SDU_K_PERCENT/SDU_ENTITY_BOOST,
-# so if a sweep doesn't vary those, this just means one cache build per tag
-# instead of one total -- a small price for never colliding).
+# own cache built with that same filter. It does not depend on the loss settings.
 sdu_cache_for() {
     local subject=$1 cache
-    cache="saves/sdu_cache/rwku_${MODEL}_$(slug "$subject")${TAG_SUFFIX}.json"
+    cache="saves/sdu_cache/rwku_${MODEL}_$(slug "$subject")_topk${SDU_K_PERCENT:-25}_boost${SDU_ENTITY_BOOST:-1.6}.json"
     if [[ -f "$cache" ]] && ! flag_on "${OVERWRITE_CACHE:-0}"; then
         echo "$cache"; return
     fi
@@ -100,7 +96,8 @@ sdu_cache_for() {
         --answer-index 1 \
         --k-percent-query "${SDU_K_PERCENT:-25}" \
         --entity-boost "${SDU_ENTITY_BOOST:-1.6}" \
-        --out "$cache" >&2
+        --out "$cache" \
+        $([[ $RIGHT_SHIFT == True ]] && echo --right-shift) >&2
     echo "$cache"
 }
 
@@ -115,6 +112,8 @@ run_one() {
         local cache; cache=$(sdu_cache_for "$subject")
         extra+=("trainer.method_args.mask_cache_path=${cache}"
                 "trainer.method_args.beta=${SDU_BETA:-1.0}"
+                "trainer.method_args.beta_power=${SDU_BETA_POWER:-3.0}"
+                "trainer.method_args.beta_t_min=${SDU_BETA_T_MIN:-0.1}"
                 "trainer.method_args.query_fact_weight=${SDU_QUERY_FACT_WEIGHT:-1.0}"
                 "trainer.method_args.preservation_weight=${SDU_PRESERVATION_WEIGHT:-0.2}")
     fi
@@ -174,7 +173,7 @@ for method in "${METHOD_LIST[@]}"; do
         task="rwku_${MODEL}_${tagged_method}_$(slug "$subject")"
         label="[$idx/${#RWKU_SUBJECTS[@]}] ${tagged_method} / ${subject}"
 
-        if [[ -f "$outdir/RWKU_SUMMARY.json" ]] && ! flag_on "${OVERWRITE:-0}"; then
+        if [[ -f "$outdir/.done" ]] && ! flag_on "${OVERWRITE:-0}"; then
             echo "--- ${label}: evaluated already, skip"
             continue
         fi
@@ -184,20 +183,21 @@ for method in "${METHOD_LIST[@]}"; do
                 echo "--- ${label}: no checkpoint, skip"
                 continue
             fi
-        elif [[ -d "saves/unlearn/${task}" ]] && ! flag_on "${OVERWRITE:-0}"; then
+        elif [[ -f "saves/unlearn/${task}/.done" ]] && ! flag_on "${OVERWRITE:-0}"; then
             echo "--- ${label}: checkpoint exists, skip training"
         else
             echo "--- ${label}: train"
             run_one "$method" "$subject" "$task"
+            touch "saves/unlearn/${task}/.done"
         fi
 
         if flag_on "${EVAL:-1}"; then
             echo "--- ${label}: eval"
             rwku_eval "saves/unlearn/${task}" "$outdir" "$subject"
-            # Checkpoints are kept by default. Every entity trains its own, so
-            # they add up quickly (~15GB each); remove them yourself once you no
-            # longer need to re-evaluate, e.g. rm -rf saves/unlearn/rwku_*.
-            if flag_on "${DELETE_CKPT:-0}"; then
+            touch "$outdir/.done"
+            # Every entity trains its own checkpoint (~15GB each), so they are
+            # deleted after evaluation; DELETE_CKPT=0 keeps them.
+            if flag_on "${DELETE_CKPT:-1}"; then
                 rm -rf "saves/unlearn/${task}"
             fi
         fi
