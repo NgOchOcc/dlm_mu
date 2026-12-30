@@ -6,7 +6,7 @@ export HF_HOME=/prj/corp/airesearch/lasvegas/vol11-scratch/nluu/.cache/hf_cache
 export HF_DATASETS_OFFLINE="${HF_DATASETS_OFFLINE:-1}"
 
 MODEL_KEY="${MODEL:-dream}"
-GPUS="${GPUS:-0,1,2,3,4,5,6,7}"
+GPUS="${GPUS:-0,1,2,3}"
 SPLIT="${SPLIT:-forget10}"
 TOPK="${TOPK:-25}"
 BETA="${BETA:-1.0}"
