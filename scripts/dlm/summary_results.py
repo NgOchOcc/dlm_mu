@@ -13,7 +13,8 @@ scores on each dataset.
 Metrics missing from a summary (e.g. judge scores not yet computed) show "-".
 Markdown output also exports summary_results.csv in the working directory,
 or a companion CSV next to the file named by --output.
-CSV scores use two decimal places and a decimal comma.
+CSV scales ROUGE, probability, and truth-ratio scores to 0–100. CSV scores use
+a decimal comma and up to two decimal places.
 
     python scripts/dlm/summary_results.py
     python scripts/dlm/summary_results.py --splits forget10 --models dream
@@ -116,6 +117,12 @@ def fmt(value, digits=3):
     return "-" if value is None else f"{value:.{digits}f}"
 
 
+def fmt_csv(value, scale):
+    if value is None:
+        return "-"
+    return f"{value * scale:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
 def hm(values):
     """Harmonic mean; ``None`` if any value is missing, 0 if any is non-positive."""
     if any(v is None for v in values):
@@ -215,9 +222,13 @@ def main():
     runs = load_runs(args.eval_root)
     columns = CORE_COLUMNS + JUDGE_COLUMNS
     summary_columns = SUMMARY_COLUMNS if args.view in ("summary", "both") else []
-    detail_columns = [name for name, _ in columns] if args.view in ("detail", "both") else []
+    show_detail = args.view in ("detail", "both")
+    detail_columns = [name for name, _ in columns] if show_detail else []
     header = ["Method", *summary_columns, *detail_columns]
     markdown_digits = [1] * len(summary_columns) + [args.digits] * len(detail_columns)
+    csv_scales = [1] * len(summary_columns)
+    if show_detail:
+        csv_scales += [100] * len(CORE_COLUMNS) + [1] * len(JUDGE_COLUMNS)
 
     out = []
     csv_rows = [["Split", "Model", *header]]
@@ -228,7 +239,7 @@ def main():
                 continue
             rows = build_rows(entries, columns, args.view)
             for method, *values in rows:
-                csv_scores = [fmt(value, 2).replace(".", ",") for value in values]
+                csv_scores = [fmt_csv(value, scale) for value, scale in zip(values, csv_scales)]
                 csv_rows.append([split, MODELS[model_key], method, *csv_scores])
             if args.format == "markdown":
                 markdown_rows = [
