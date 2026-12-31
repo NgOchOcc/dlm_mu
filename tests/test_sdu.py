@@ -42,6 +42,7 @@ with patch.dict(
     sdu = load(prefix + "sdu", MODULES / "sdu.py")
     with patch.object(sys, "path", sys.path.copy()):
         precompute = load("sdu_precompute", ROOT / "scripts/dlm/sdu_precompute.py")
+        attribution = load("plot_sdu_attribution", ROOT / "scripts/dlm/plot_sdu_attribution.py")
 
 
 class TinyModel(torch.nn.Module):
@@ -55,6 +56,53 @@ class TinyModel(torch.nn.Module):
         # Position- and context-dependent predictions, including at masked sites.
         x = (input_ids * attention_mask).sum(1, keepdim=True) + torch.arange(input_ids.size(1))
         return SimpleNamespace(logits=x[..., None] * self.weight * torch.arange(8))
+
+
+class AttributionTest(unittest.TestCase):
+    def test_conditional_samples_and_cutoff(self):
+        class Tokenizer:
+            mask_token_id = 0
+
+            def __len__(self):
+                return 8
+
+        ids = torch.tensor([2, 1, 7, 2, 7])
+        item = dict(input_ids=ids, labels=ids.masked_fill(torch.arange(5) < 2, -100),
+                    attention_mask=torch.ones_like(ids))
+        teacher = TinyModel(0.1)
+        batches = [
+            torch.tensor([[0.1, 0.8, 0.2], [0.7, 0.1, 0.1]]),
+            torch.tensor([[0.2, 0.1, 0.8], [0.7, 0.7, 0.1]]),
+            torch.zeros((1, 3)),
+        ]
+        with patch("torch.rand", side_effect=batches):
+            token_ids, eligible, curves = attribution.token_curves(
+                teacher, Tokenizer(), item, [2], [0.5, 1], 2, 2, 0, True,
+            )
+        self.assertEqual(token_ids, [7, 2, 7])
+        self.assertEqual(eligible, [True, False, True])
+        self.assertEqual([pair.tolist() for pair in teacher.seen], [
+            [[2, 1, 0, 2, 0], [2, 1, 7, 0, 0]], [[0, 1, 0, 0, 0], [0, 1, 7, 0, 0]],
+            [[2, 1, 0, 0, 7]], [[0, 1, 0, 0, 7]],
+            [[2, 1, 0, 0, 0]], [[0, 1, 0, 0, 0]],
+        ])
+
+        def gain(full, ablated, column):
+            totals = torch.tensor([full, ablated]) + column
+            logp = (0.1 * totals[:, None] * torch.arange(8)).log_softmax(1)[:, 7]
+            return (logp[0] - logp[1]).clamp_min(0)
+
+        expected = torch.stack([
+            (gain(5, 1, 1) + gain(10, 8, 1)) / 2, gain(3, 1, 1),
+            (gain(5, 1, 3) + gain(10, 8, 3)) / 2, gain(3, 1, 3),
+        ]).reshape(2, 2)
+        torch.testing.assert_close(curves, expected)
+        scores, cutoff, weights = attribution.aggregate(curves, 0.5)
+        torch.testing.assert_close(scores, curves @ torch.tensor([2 / 3, 1 / 3]))
+        self.assertAlmostEqual(cutoff, scores.mean().item())
+        torch.testing.assert_close(weights, torch.tensor([1.0, 0.0]))
+        torch.testing.assert_close(attribution.aggregate(torch.zeros_like(curves), 1)[2], torch.zeros(2))
+        self.assertIsNone(attribution.aggregate(curves[:0], 1)[1])
 
 
 class MDUTest(unittest.TestCase):
