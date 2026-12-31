@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../../.."
 
 usage() {
     echo "Usage: bash $0 [both|dream|llada] [attribution options]"
-    echo "Plots the first 20 RWKU forget_level2 test questions by default."
+    echo "Plots the first 20 samples in RWKU_DATA_FILE (default: data/rwku_tofu/Batch/1-20.json)."
 }
 
 case "${1:-both}" in
@@ -22,13 +22,17 @@ export HF_DATASETS_OFFLINE="${HF_DATASETS_OFFLINE:-1}"
 GPUS="${GPUS:-0}"
 source scripts/dlm/lib.sh
 
+data_file="${RWKU_DATA_FILE:-data/rwku_tofu/Batch/1-20.json}"
+[[ -f "$data_file" ]] || die "missing RWKU training corpus: $data_file"
+corpus=$(basename "$data_file" .json)
+
 for model_key in "${models[@]}"; do
     _dlm_load model "$model_key"
     CUDA_VISIBLE_DEVICES="${GPUS%%,*}" python -u scripts/dlm/plot_sdu_attribution.py \
         --model-dir "$MODEL_CHECKPOINT" --tokenizer-dir "$MODEL_TOKENIZER" \
         --selection "${SDU_SELECTION:-hybrid}" --k-percent-query "${TOPK:-25}" \
-        --num-mc-trials "${SDU_MC_TRIALS:-32}" "$@" \
-        --model-family "$MODEL_FAMILY" --dataset-path jinzhuoran/RWKU \
-        --dataset-name forget_level2 --split test --question-key query \
-        --out "${OUT_DIR:-saves/sdu_attribution}/rwku/forget_level2/$model_key"
+        --num-mc-trials "${SDU_MC_TRIALS:-32}" --num-samples 20 "$@" \
+        --model-family "$MODEL_FAMILY" --data-file "$data_file" \
+        --dataset-name "rwku_train_$corpus" --split train --question-key question \
+        --out "${OUT_DIR:-saves/sdu_attribution}/rwku/train/$corpus/$model_key"
 done
