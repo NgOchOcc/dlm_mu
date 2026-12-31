@@ -1,5 +1,5 @@
 # @package eval.rwku_dlm
-# Full RWKU evaluation for masked-diffusion models.
+# RWKU evaluation for masked-diffusion models.
 defaults:
   - rwku_dlm_metrics:
     - forget_level1_ROUGE
@@ -10,7 +10,6 @@ defaults:
     - mia_forget
     - mia_retain
     - mmlu
-    - bbh_em
     - truthfulqa_mc1
     - triviaqa_em
     - fluency

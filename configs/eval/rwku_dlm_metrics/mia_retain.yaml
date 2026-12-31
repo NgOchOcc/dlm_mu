@@ -1,0 +1,16 @@
+# @package eval.rwku_dlm.metrics.mia_retain
+defaults:
+  - ../../data/datasets@datasets: RWKU_mia_retain
+
+handler: rwku_mia_diffusion
+right_shift_logits: ${eval.rwku_dlm.right_shift_logits}
+score_prefix: mia_retain
+mask_groups: ${eval.rwku_dlm.mia_mask_groups}
+max_length: ${eval.rwku_dlm.mia_max_length}
+
+datasets:
+  RWKU_mia_retain:
+    args:
+      hf_args:
+        filter_column: subject
+        filter_value: ${eval.rwku_dlm.target_subject}

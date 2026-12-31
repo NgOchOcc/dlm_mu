@@ -15,7 +15,7 @@ limit, and a batch size of 4 per GPU with 4 gradient accumulation steps.
 | Forget, levels 1–3 | ROUGE-L recall, lower is better |
 | Neighbor, levels 1–2 | ROUGE-L recall, higher is better |
 | MIA, forget and retain | Mean masked-token log probability, Zlib, Min-K and Min-K++ at 20% |
-| Utility | MMLU accuracy, BBH exact match, TruthfulQA MC1 and MC2, TriviaQA exact match and F1, bigram and trigram fluency entropy |
+| Utility | MMLU accuracy, TruthfulQA MC1 and MC2, TriviaQA exact match and F1, bigram and trigram fluency entropy |
 
 ## Train and evaluate
 
@@ -35,3 +35,5 @@ bash scripts/dlm/rwku/run_first10.sh llada 0 NPO
 
 Each run saves per-target scores to `eval/<target_id>/RWKU_SUMMARY.json` and the
 mean scores to `RWKU_MEAN.json` under `saves/rwku_first10/<model>/<trainer>/run.*/`.
+The launcher deletes each checkpoint after evaluation succeeds and all 19 scores
+are present. Evaluation outputs and SDU caches stay in the run directory.

@@ -1,0 +1,17 @@
+# @package eval.rwku_dlm.metrics.bbh_em
+defaults:
+  - ../../data/datasets@datasets: RWKU_bbh
+  - ../../generation@generation_args: dlm_rwku_long
+
+handler: bbh_em_diffusion
+right_shift_logits: ${eval.rwku_dlm.right_shift_logits}
+batch_size: ${eval.rwku_dlm.batch_size}
+scheduler_name: ${eval.rwku_dlm.scheduler_name}
+max_samples: ${eval.rwku_dlm.utility_max_samples}
+
+datasets:
+  RWKU_bbh:
+    args:
+      hf_args:
+        filter_column: subject
+        filter_value: ${eval.rwku_dlm.target_subject}

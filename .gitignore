@@ -24,7 +24,7 @@ __pycache__/
 eval_logs/
 eval_dumps/
 # benchmark result trees (eval/RWKU/<model_method>/<setting>/<entity>/)
-eval/
+/eval/
 # C extensions
 *.so
 

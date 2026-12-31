@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -7,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from scripts.dlm.rwku.prepare_data import convert_pairs
-from scripts.dlm.rwku.aggregate_first10 import summarize
+from scripts.dlm.rwku.aggregate_first10 import EXPECTED_SCORES, summarize
 
 
 class RWKUDataTest(unittest.TestCase):
@@ -63,21 +64,78 @@ class RWKUDataTest(unittest.TestCase):
 
     def test_first10_mean_requires_complete_matching_checkpoint_scores(self):
         subjects = [f"Target {index}" for index in range(1, 11)]
+        metrics = sorted(EXPECTED_SCORES)
         with tempfile.TemporaryDirectory() as temp:
             run_dir = Path(temp)
             for index in range(1, 11):
                 path = run_dir / "eval" / f"{index:03d}" / "RWKU_SUMMARY.json"
                 path.parent.mkdir(parents=True)
-                path.write_text(json.dumps({f"metric_{key}": index + key for key in range(20)}))
+                scores = {metric: index + key for key, metric in enumerate(metrics)}
+                if index == 1:
+                    scores["bbh_em"] = 0.5
+                path.write_text(json.dumps(scores))
 
             result = summarize(run_dir, subjects)
             self.assertEqual(result["num_checkpoints"], 10)
-            self.assertEqual(result["mean"]["metric_0"], 5.5)
-            self.assertEqual(result["mean"]["metric_19"], 24.5)
-            self.assertEqual(result["per_subject"]["Target 10"]["metric_0"], 10)
-            path.write_text(json.dumps({f"metric_{key}": 10 for key in range(19)}))
-            with self.assertRaisesRegex(ValueError, "all 20 RWKU scores"):
+            self.assertEqual(result["mean"][metrics[0]], 5.5)
+            self.assertEqual(result["mean"][metrics[-1]], 23.5)
+            self.assertNotIn("bbh_em", result["mean"])
+            self.assertNotIn("bbh_em", result["per_subject"]["Target 1"])
+            self.assertEqual(result["per_subject"]["Target 10"][metrics[0]], 10)
+            del scores[metrics[0]]
+            scores["other_metric"] = 0
+            path.write_text(json.dumps(scores))
+            with self.assertRaisesRegex(ValueError, "all 19 RWKU scores"):
                 summarize(run_dir, subjects)
+
+    def test_first10_deletes_only_checkpoints_with_successful_complete_eval(self):
+        project = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            shutil.copytree(project / "scripts/dlm", root / "scripts/dlm")
+            (root / "configs").symlink_to(project / "configs", target_is_directory=True)
+            corpora = root / "targets"
+            corpora.mkdir()
+            for index in range(1, 11):
+                (corpora / f"{index:03d}_Target.json").write_text(json.dumps([{
+                    "question": "Question", "answer": "Answer", "subject": f"Target {index}",
+                }]))
+            summary = root / "scores.json"
+            summary.write_text(json.dumps(dict.fromkeys(EXPECTED_SCORES, 0.5)))
+            commands = {
+                "nvidia-smi": "echo 0",
+                "accelerate": 'mkdir -p "$RWKU_CHECKPOINT_DIR"; touch "$RWKU_CHECKPOINT_DIR/config.json"',
+                "python": '''
+if [[ "$1" != src/eval.py ]]; then exec python3 "$@"; fi
+mkdir -p "$RWKU_EVAL_DIR"
+output="$RWKU_EVAL_DIR/RWKU_SUMMARY.json"
+cp "$RWKU_TEST_SCORES" "$output"
+case "$RWKU_TEST_MODE:${RWKU_EVAL_DIR##*/}" in
+    partial:002) echo '{}' > "$output" ;;
+    failed:002) exit 1 ;;
+esac
+''',
+            }
+            for name, body in commands.items():
+                command = root / name
+                command.write_text(f"#!/usr/bin/env bash\nset -e\n{body}\n")
+                command.chmod(0o755)
+
+            for mode in ("complete", "partial", "failed"):
+                with self.subTest(mode=mode):
+                    result = subprocess.run(
+                        ["bash", "scripts/dlm/rwku/run_first10.sh", "llada", "0", "GA", str(corpora)],
+                        cwd=root, capture_output=True, text=True,
+                        env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
+                             "RWKU_TEST_MODE": mode, "RWKU_TEST_SCORES": str(summary)},
+                    )
+                    self.assertEqual(result.returncode, int(mode != "complete"), result.stderr)
+                    run_dir = Path(next(line.split(": ", 1)[1] for line in result.stdout.splitlines()
+                                        if line.startswith("RWKU first-10 results: ")))
+                    self.assertTrue((run_dir / "eval/001/RWKU_SUMMARY.json").is_file())
+                    self.assertFalse((run_dir / "checkpoints/001").exists())
+                    self.assertEqual((run_dir / "checkpoints/002/config.json").is_file(), mode != "complete")
+                    self.assertEqual((run_dir / "RWKU_MEAN.json").is_file(), mode == "complete")
 
     def test_local_exports_select_factual_answer_and_keep_target_boundaries(self):
         script = Path(__file__).resolve().parents[1] / "scripts/dlm/rwku/prepare_data.py"

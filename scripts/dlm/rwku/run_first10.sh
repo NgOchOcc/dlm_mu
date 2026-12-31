@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
     echo "Usage: $0 <dream|llada|llada2> <gpus> [method] [target-directory]"
     echo "Default method: SDU. Default target directory: data/rwku_tofu/Target."
-    echo "Trains checkpoints for targets 001–010, evaluates each on its own target, and averages the scores."
+    echo "Trains and evaluates targets 001–010, frees each checkpoint after eval, and averages the scores."
 }
 
 if [[ "${1:-}" == --help ]]; then
@@ -101,6 +101,9 @@ for index in "${!RWKU_FILES[@]}"; do
     )
     CUDA_VISIBLE_DEVICES="$eval_gpu" RWKU_CHECKPOINT_DIR="$checkpoint" RWKU_SUBJECT="$subject" RWKU_EVAL_DIR="$eval_dir" \
         python src/eval.py "${eval_args[@]}"
+    python3 scripts/dlm/rwku/aggregate_first10.py "$run_dir" --check-target "$id"
+    rm -rf -- "$checkpoint"
+    echo "[$id/010] Removed evaluated checkpoint: $checkpoint"
 done
 
 python3 scripts/dlm/rwku/aggregate_first10.py "$run_dir" "${subjects[@]}"
