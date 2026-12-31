@@ -137,13 +137,14 @@ def write_report(out, title, tokens, timesteps, rows, cutoff, rho, trial_count):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Plot SDU attribution for TOFU responses")
+    parser = argparse.ArgumentParser(description="Plot SDU attribution for QA responses")
     parser.add_argument("--model-dir", required=True, help="Frozen teacher checkpoint")
     parser.add_argument("--tokenizer-dir", help="Defaults to --model-dir")
     parser.add_argument("--model-family", required=True, choices=("dream", "llada", "llada1.5", "llada2.0"))
     parser.add_argument("--dtype", choices=("bfloat16", "float16", "float32"), default="bfloat16")
     parser.add_argument("--dataset-path", default="locuslab/TOFU")
     parser.add_argument("--dataset-name", default="forget10")
+    parser.add_argument("--question-key", default="question", help="Question column in the dataset")
     parser.add_argument("--data-file", type=Path, help="Local QA JSON, as in sdu_precompute.py")
     parser.add_argument("--split", default="train")
     parser.add_argument("--start-index", type=int, default=0, help="First dataset row, zero-based")
@@ -196,6 +197,7 @@ def main():
     dataset = QADataset(
         hf_args=hf_args, tokenizer=tokenizer, max_length=args.max_length,
         enforce_max_length=args.data_file is not None,
+        question_key=args.question_key,
         template_args={"apply_chat_template": True, "system_prompt": None},
     )
     end_index = args.start_index + args.num_samples
@@ -213,7 +215,7 @@ def main():
     device = next(model.parameters()).device
     for index, output in zip(indices, outputs):
         item = dataset[index]
-        question = dataset.data[index]["question"]
+        question = dataset.data[index][args.question_key]
         if "input_ids" not in item:
             parser.error(f"row {index} must have a single answer string")
         seed = args.seed + index
