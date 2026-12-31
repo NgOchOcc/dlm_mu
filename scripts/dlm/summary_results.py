@@ -13,6 +13,7 @@ scores on each dataset.
 Metrics missing from a summary (e.g. judge scores not yet computed) show "-".
 Markdown output also exports summary_results.csv in the working directory,
 or a companion CSV next to the file named by --output.
+CSV scores use two decimal places and a decimal comma.
 
     python scripts/dlm/summary_results.py
     python scripts/dlm/summary_results.py --splits forget10 --models dream
@@ -163,15 +164,15 @@ def aggregate(m):
 SUMMARY_COLUMNS = ["EQ↑", "MU↑", "LQ↑", "AVG↑"]
 
 
-def build_rows(entries, columns, digits, view):
+def build_rows(entries, columns, view):
     rows = []
     for method, metrics in sorted(entries, key=sort_key):
-        scores = aggregate(metrics)
         row = [method]
         if view in ("summary", "both"):
-            row += [fmt(scores[k], 1) for k in ("EQ", "MU", "LQ", "AVG")]
+            scores = aggregate(metrics)
+            row += [scores[k] for k in ("EQ", "MU", "LQ", "AVG")]
         if view in ("detail", "both"):
-            row += [fmt(metrics.get(key), digits) for _, key in columns]
+            row += [metrics.get(key) for _, key in columns]
         rows.append(row)
     return rows
 
@@ -204,7 +205,7 @@ def parse_args():
         help="summary: EQ/MU/LQ/AVG only; detail: raw metrics only; both: side by side",
     )
     parser.add_argument("--format", choices=("markdown", "csv"), default="markdown")
-    parser.add_argument("--digits", type=int, default=3)
+    parser.add_argument("--digits", type=int, default=3, help="decimal places for Markdown detail scores")
     parser.add_argument("--output", type=Path, help="write to this file instead of stdout")
     return parser.parse_args()
 
@@ -213,11 +214,10 @@ def main():
     args = parse_args()
     runs = load_runs(args.eval_root)
     columns = CORE_COLUMNS + JUDGE_COLUMNS
-    header = (
-        ["Method"]
-        + (SUMMARY_COLUMNS if args.view in ("summary", "both") else [])
-        + ([name for name, _ in columns] if args.view in ("detail", "both") else [])
-    )
+    summary_columns = SUMMARY_COLUMNS if args.view in ("summary", "both") else []
+    detail_columns = [name for name, _ in columns] if args.view in ("detail", "both") else []
+    header = ["Method", *summary_columns, *detail_columns]
+    markdown_digits = [1] * len(summary_columns) + [args.digits] * len(detail_columns)
 
     out = []
     csv_rows = [["Split", "Model", *header]]
@@ -226,11 +226,17 @@ def main():
             entries = runs.get((split, model_key))
             if not entries:
                 continue
-            rows = build_rows(entries, columns, args.digits, args.view)
-            csv_rows.extend([split, MODELS[model_key], *row] for row in rows)
+            rows = build_rows(entries, columns, args.view)
+            for method, *values in rows:
+                csv_scores = [fmt(value, 2).replace(".", ",") for value in values]
+                csv_rows.append([split, MODELS[model_key], method, *csv_scores])
             if args.format == "markdown":
+                markdown_rows = [
+                    [method, *(fmt(value, digits) for value, digits in zip(values, markdown_digits))]
+                    for method, *values in rows
+                ]
                 out.append(f"### {MODELS[model_key]} — {split}\n")
-                out.append(markdown_table(header, rows) + "\n")
+                out.append(markdown_table(header, markdown_rows) + "\n")
 
     if args.format == "csv":
         csv_path = args.output
