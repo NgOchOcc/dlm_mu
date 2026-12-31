@@ -41,7 +41,7 @@ for model_key in "${models[@]}"; do
     CUDA_VISIBLE_DEVICES="${GPUS%%,*}" python -u scripts/dlm/plot_sdu_attribution.py \
         --model-dir "$MODEL_CHECKPOINT" --tokenizer-dir "$MODEL_TOKENIZER" \
         --selection "${SDU_SELECTION:-hybrid}" --k-percent-query "${TOPK:-25}" \
-        --num-mc-trials "${SDU_MC_TRIALS:-32}" --num-samples 20 "$@" \
+        --num-mc-trials "${SDU_MC_TRIALS:-32}" --num-samples 20 --auto-labels "$@" \
         --model-family "$MODEL_FAMILY" --data-file "$data_file" \
         --dataset-name "rwku_train_$corpus" --split train --question-key question \
         --out "${OUT_DIR:-saves/sdu_attribution}/rwku/train/$corpus/$model_key"

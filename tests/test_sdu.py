@@ -59,6 +59,22 @@ class TinyModel(torch.nn.Module):
 
 
 class AttributionTest(unittest.TestCase):
+    def test_response_labels_follow_subwords_and_leave_unknown_content_unlabeled(self):
+        pieces = ["Mi", "ra", " is", " in", " Os", "lo", ".", " She", " was", " born",
+                  " in", " Sep", "tember", " 19", "47", "."]
+        text = "".join(pieces)
+        offsets = {}
+        start = 0
+        for i, piece in enumerate(pieces):
+            offsets[i] = start, start + len(piece)
+            start += len(piece)
+        labels = attribution.auto_response_labels("Where was Mira born?", text, offsets)
+        self.assertEqual([labels[i] for i in range(len(pieces))], [
+            "answer fact", "answer fact", "structural", "structural", "answer fact", "answer fact",
+            "structural", "structural", "structural", "unlabeled", "structural", "answer fact",
+            "answer fact", "answer fact", "answer fact", "structural",
+        ])
+
     def test_conditional_samples_and_cutoff(self):
         class Tokenizer:
             mask_token_id = 0

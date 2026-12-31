@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="648" height="404" viewBox="0 0 648 404"
+     role="img" aria-labelledby="title description">
+  <title id="title">Selective unlearning in a masked diffusion language model</title>
+  <desc id="description">The student generates by iterative reverse diffusion from a fully masked response. For the example training query “Where is Mira?”, the clean response “Mira is in Oslo.” labels Mira as a query fact, Oslo as an answer fact, and is, in, and punctuation as structural tokens. During unlearning, forward masking produces a noisy response from a forget pair. A frozen teacher predicts from the full and query-fact-ablated contexts. A positive log-ratio identifies vocabulary items promoted by query facts. The student matches a suppressed target at forget positions and the corresponding teacher predictions for query-fact retention and preservation.</desc>
+  <style>
+    text { font-family: Arial, Helvetica, sans-serif; fill: #172638; }
+    .panel-title { font-size: 17px; font-weight: 700; }
+    .card-title { font-size: 13.5px; font-weight: 700; }
+    .body { font-size: 11.5px; }
+    .small { font-size: 10.6px; }
+    .row-title { font-size: 11.6px; font-weight: 700; }
+    .muted { fill: #526579; }
+    .blue { fill: #285878; }
+    .teal { fill: #21655e; }
+    .rust { fill: #943b2f; }
+    .math { font-family: 'Times New Roman', Times, serif; font-style: italic; }
+    .equation { font-family: 'Times New Roman', Times, serif; font-size: 15px; }
+    .var { font-style: italic; }
+    .sub { font-size: 70%; baseline-shift: sub; }
+    .center { text-anchor: middle; }
+    .end { text-anchor: end; }
+    .token { font-size: 10.6px; font-weight: 700; text-anchor: middle; fill: #285878; }
+    .arrow { fill: none; stroke: #45677f; stroke-width: 1.4; marker-end: url(#arrowhead); }
+  </style>
+  <defs>
+    <marker id="arrowhead" markerWidth="6" markerHeight="6" refX="5.2" refY="3" orient="auto">
+      <path d="M0 0 L5.6 3 L0 6 Z" fill="#45677f"/>
+    </marker>
+    <g id="masked-token">
+      <rect width="25" height="23" rx="4" fill="#fff" stroke="#8598a9" stroke-width=".9" stroke-dasharray="2.1 2"/>
+      <path d="M10 9 L15 14 M15 9 L10 14" stroke="#60768b" stroke-width="1.1" stroke-linecap="round"/>
+    </g>
+    <rect id="visible-token" width="25" height="23" rx="4" fill="#dcecf7" stroke="#9bbace" stroke-width=".9"/>
+  </defs>
+
+  <rect id="background" width="648" height="404" fill="#fff"/>
+
+  <g id="generation">
+    <rect x="1" y="1" width="646" height="116" rx="9" fill="#f1f6fa" stroke="#b9cbd8"/>
+    <text class="panel-title" x="15" y="25">DLM generation</text>
+    <text class="body end blue" x="632" y="25">Student DLM <tspan class="math">θ</tspan> · conditioned on query <tspan class="math">x</tspan></text>
+
+    <g id="fully-masked" transform="translate(19 61)">
+      <text class="center math" font-size="15" x="56" y="-7">y<tspan class="sub">1</tspan></text>
+      <use href="#masked-token"/><use href="#masked-token" x="29"/>
+      <use href="#masked-token" x="58"/><use href="#masked-token" x="87"/>
+      <text class="small center muted" x="56" y="41">Fully masked</text>
+    </g>
+
+    <path class="arrow" d="M140 72.5 H174"/>
+    <g id="intermediate-state" transform="translate(185 61)">
+      <text class="center math" font-size="15" x="56" y="-7">y<tspan class="sub">t</tspan></text>
+      <use href="#masked-token"/><use href="#visible-token" x="29"/>
+      <use href="#visible-token" x="58"/><use href="#masked-token" x="87"/>
+      <text class="token" x="41.5" y="15">sky</text><text class="token" x="70.5" y="15">is</text>
+    </g>
+
+    <path class="arrow" d="M306 72.5 H340"/>
+    <text class="small center blue" x="324" y="102">Iterative reverse diffusion</text>
+    <g id="later-state" transform="translate(351 61)">
+      <text class="center math" font-size="15" x="56" y="-7">y<tspan class="sub">t′</tspan></text>
+      <use href="#visible-token"/><use href="#visible-token" x="29"/>
+      <use href="#visible-token" x="58"/><use href="#masked-token" x="87"/>
+      <text class="token" x="12.5" y="15">The</text><text class="token" x="41.5" y="15">sky</text>
+      <text class="token" x="70.5" y="15">is</text>
+    </g>
+
+    <path class="arrow" d="M472 72.5 H506"/>
+    <g id="generated-response" transform="translate(517 61)">
+      <text class="center math" font-size="15" x="56" y="-7">ŷ<tspan class="sub">0</tspan></text>
+      <use href="#visible-token"/><use href="#visible-token" x="29"/>
+      <use href="#visible-token" x="58"/><use href="#visible-token" x="87"/>
+      <text class="token" x="12.5" y="15">The</text><text class="token" x="41.5" y="15">sky</text>
+      <text class="token" x="70.5" y="15">is</text><text class="token" x="99.5" y="15">blue</text>
+      <text class="small center muted" x="56" y="41">Generated response</text>
+    </g>
+  </g>
+
+  <g id="training">
+    <text class="panel-title" x="2" y="145">Selective unlearning</text>
+    <text class="body muted" x="176" y="145">Training on the forget set</text>
+    <path class="arrow" d="M631 212 V120" stroke-dasharray="3 2"/>
+    <text class="small blue end" x="622" y="141">Updates <tspan class="math">θ</tspan></text>
+
+    <g id="labeled-forget-pair">
+      <rect x="1" y="155" width="612" height="50" rx="7" fill="#fafbfd" stroke="#c7d3dd"/>
+      <text class="row-title" x="13" y="175">Example forget pair</text>
+      <text class="body muted" x="13" y="192">Where is <tspan class="blue" font-weight="700">Mira</tspan>?</text>
+      <path d="M134 164 V196" stroke="#d5dfe7"/>
+      <text class="body muted" x="147" y="177">Clean response <tspan class="math">y</tspan><tspan class="math sub">0</tspan></text>
+
+      <rect x="244" y="162" width="62" height="20" rx="4" fill="#dcecf7"/>
+      <text class="row-title center blue" x="275" y="176">Mira</text>
+      <text class="small center blue" x="275" y="198">Factual (query)</text>
+
+      <rect x="322" y="162" width="44" height="20" rx="4" fill="#e9eef2"/>
+      <rect x="373" y="162" width="44" height="20" rx="4" fill="#e9eef2"/>
+      <text class="row-title center muted" x="344" y="176">is</text>
+      <text class="row-title center muted" x="395" y="176">in</text>
+      <path d="M323 184 V187 H416 V184" fill="none" stroke="#8696a3" stroke-width=".8"/>
+      <text class="small center muted" x="369.5" y="198">Structural</text>
+
+      <rect x="443" y="162" width="62" height="20" rx="4" fill="#fbece7"/>
+      <text class="row-title center rust" x="474" y="176">Oslo</text>
+      <text class="small center rust" x="474" y="198">Factual (answer)</text>
+
+      <rect x="540" y="162" width="44" height="20" rx="4" fill="#e9eef2"/>
+      <text class="row-title center muted" x="562" y="176">.</text>
+      <text class="small center muted" x="562" y="198">Structural</text>
+    </g>
+
+    <g id="training-steps" transform="translate(0 56)">
+      <g id="paired-contexts">
+        <rect x="1" y="158" width="195" height="188" rx="8" fill="#fff" stroke="#c7d3dd"/>
+        <text class="card-title" x="13" y="180">Build paired contexts</text>
+        <text class="body muted" x="13" y="201">MC query masking selects <tspan class="math">𝒦</tspan></text>
+        <text class="body muted" x="13" y="218">Forward-mask <tspan class="math">y</tspan><tspan class="math sub">0</tspan> to obtain <tspan class="math">y</tspan><tspan class="math sub">t</tspan></text>
+
+        <rect x="13" y="230" width="171" height="34" rx="5" fill="#edf4fa"/>
+        <text class="row-title blue" x="22" y="251">Full</text>
+        <text class="equation end" x="174" y="252">(<tspan class="var">x</tspan>, <tspan class="var">y</tspan><tspan class="var sub">t</tspan>)</text>
+        <rect x="13" y="271" width="171" height="34" rx="5" fill="#e9f4f1"/>
+        <text class="row-title teal" x="22" y="292">Fact-ablated</text>
+        <text class="equation end" x="174" y="293"><tspan class="var">M</tspan>((<tspan class="var">x</tspan>, <tspan class="var">y</tspan><tspan class="var sub">t</tspan>); 𝒦)</text>
+        <text class="small muted" x="13" y="326">Mask 𝒦 in query and response</text>
+      </g>
+
+      <path class="arrow" d="M200 252 H215"/>
+      <g id="redistribution">
+        <rect x="220" y="158" width="205" height="188" rx="8" fill="#fff8f5" stroke="#d7a69a"/>
+        <text class="card-title rust" x="232" y="180">Redistribute probability</text>
+        <text class="body muted" x="232" y="201">Frozen teacher <tspan class="math">θ</tspan><tspan class="math sub">0</tspan> on both contexts</text>
+        <rect x="232" y="209" width="86" height="22" rx="4" fill="#edf4fa"/>
+        <rect x="323" y="209" width="90" height="22" rx="4" fill="#e9f4f1"/>
+        <text class="small center blue" x="275" y="223.5">Full <tspan class="math" font-size="13">p</tspan><tspan class="math sub">F</tspan></text>
+        <text class="small center teal" x="368" y="223.5">Ablated <tspan class="math" font-size="13">p</tspan><tspan class="math sub">A</tspan></text>
+
+        <text class="small rust" x="232" y="252">Positive log-ratio at forget positions</text>
+        <text class="equation" x="232" y="273"><tspan class="var">s</tspan>(<tspan class="var">v</tspan>) = [ log(<tspan class="var">p</tspan><tspan class="sub">F</tspan>(<tspan class="var">v</tspan>) / <tspan class="var">p</tspan><tspan class="sub">A</tspan>(<tspan class="var">v</tspan>)) ]<tspan class="sub">+</tspan></text>
+        <path d="M232 286 H413" stroke="#e5c7bd" stroke-width=".8"/>
+        <text class="small rust" x="232" y="302">Down-weight promoted tokens</text>
+        <text class="equation rust" x="232" y="323"><tspan class="var">q</tspan><tspan class="var sub">β,t</tspan>(<tspan class="var">v</tspan>) ∝ <tspan class="var">p</tspan><tspan class="sub">A</tspan>(<tspan class="var">v</tspan>) exp[−<tspan class="var">β</tspan><tspan class="var sub">t</tspan> <tspan class="var">s</tspan>(<tspan class="var">v</tspan>)]</text>
+      </g>
+
+      <path class="arrow" d="M429 252 H445"/>
+      <g id="student-targets">
+        <rect x="450" y="158" width="197" height="188" rx="8" fill="#fff" stroke="#c7d3dd"/>
+        <text class="card-title" x="462" y="180">Train the student DLM</text>
+        <text class="body muted" x="462" y="201">KL(target ‖ <tspan class="math">p</tspan><tspan class="math sub">θ</tspan>) at masked positions</text>
+
+        <rect x="462" y="211" width="173" height="33" rx="5" fill="#fbece7"/>
+        <text class="row-title rust" x="470" y="224">Forget</text>
+        <text class="small muted" x="470" y="238">Full · <tspan class="math">i</tspan> ∉ <tspan class="math">C</tspan><tspan class="math sub">t</tspan></text>
+        <text class="equation rust center" x="614" y="231"><tspan class="var">q</tspan><tspan class="var sub">β,t</tspan></text>
+
+        <rect x="462" y="248" width="173" height="33" rx="5" fill="#edf4fa"/>
+        <text class="row-title blue" x="470" y="261">Keep query facts</text>
+        <text class="small muted" x="470" y="275">Full · <tspan class="math">i</tspan> ∈ <tspan class="math">C</tspan><tspan class="math sub">t</tspan></text>
+        <text class="equation blue center" x="614" y="268"><tspan class="var">p</tspan><tspan class="sub">F</tspan></text>
+
+        <rect x="462" y="285" width="173" height="33" rx="5" fill="#e9f4f1"/>
+        <text class="row-title teal" x="470" y="298">Preserve</text>
+        <text class="small muted" x="470" y="312">Ablated · <tspan class="math">i</tspan> ∉ <tspan class="math">C</tspan><tspan class="math sub">t</tspan></text>
+        <text class="equation teal center" x="614" y="305"><tspan class="var">p</tspan><tspan class="sub">A</tspan></text>
+        <text class="small muted" x="462" y="335"><tspan class="math">C</tspan><tspan class="math sub">t</tspan> = masked query-fact positions</text>
+      </g>
+    </g>
+  </g>
+</svg>

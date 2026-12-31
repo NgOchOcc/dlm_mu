@@ -113,6 +113,20 @@ def pair_signature(ids, answer):
     return hashlib.sha256(json.dumps([ids.tolist(), answer.tolist()]).encode()).hexdigest()
 
 
+def decoded_token_offsets(tokenizer, ids, text):
+    """Locate tokens in their decoded text, using exact round-trip offsets when available."""
+    if getattr(tokenizer, "is_fast", False):
+        encoded = tokenizer(text, add_special_tokens=False, return_offsets_mapping=True)
+        if encoded["input_ids"] == ids:
+            return encoded["offset_mapping"]
+    # Slow tokenizers can normalize whitespace when decoding isolated tokens.
+    ends = [
+        len(tokenizer.decode(ids[:i], clean_up_tokenization_spaces=False))
+        for i in range(1, len(ids) + 1)
+    ]
+    return list(zip([0] + ends[:-1], ends))
+
+
 def build_word_groups(tokenizer, input_ids, positions, question):
     """Map whitespace words of the actual user message to prompt token positions."""
     positions = list(map(int, positions))
@@ -132,22 +146,7 @@ def build_word_groups(tokenizer, input_ids, positions, question):
         start = offset + len(prefix) if offset >= 0 else -1
     if not question or start < 0:
         raise ValueError("Cannot locate the user question in the decoded prompt")
-    # Use offsets for byte-level subwords, including tokens splitting a Unicode character.
-    if getattr(tokenizer, "is_fast", False):
-        encoded = tokenizer(text, add_special_tokens=False, return_offsets_mapping=True)
-        if encoded["input_ids"] == ids:
-            offsets = encoded["offset_mapping"]
-        else:
-            offsets = None
-    else:
-        offsets = None
-    if offsets is None:
-        # Slow tokenizers can normalize whitespace when decoding isolated tokens.
-        ends = [
-            len(tokenizer.decode(ids[:i], clean_up_tokenization_spaces=False))
-            for i in range(1, len(ids) + 1)
-        ]
-        offsets = list(zip([0] + ends[:-1], ends))
+    offsets = decoded_token_offsets(tokenizer, ids, text)
 
     words = []
     for match in re.finditer(r"\S+", question):
