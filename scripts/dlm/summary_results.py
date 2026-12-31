@@ -11,9 +11,12 @@ RA, WF) followed by the LLM-judge Fluency / Relevance / Correctness (0-10)
 scores on each dataset.
 
 Metrics missing from a summary (e.g. judge scores not yet computed) show "-".
+Markdown output also exports summary_results.csv in the working directory,
+or a companion CSV next to the file named by --output.
 
     python scripts/dlm/summary_results.py
     python scripts/dlm/summary_results.py --splits forget10 --models dream
+    python scripts/dlm/summary_results.py --view both --output results.md
     python scripts/dlm/summary_results.py --format csv --output results.csv
 """
 
@@ -217,24 +220,34 @@ def main():
     )
 
     out = []
-    csv_rows = []
+    csv_rows = [["Split", "Model", *header]]
     for split in args.splits:
         for model_key in args.models:
             entries = runs.get((split, model_key))
             if not entries:
                 continue
             rows = build_rows(entries, columns, args.digits, args.view)
-            if args.format == "csv":
-                csv_rows += [[split, MODELS[model_key]] + r for r in [header] + rows]
-            else:
+            csv_rows.extend([split, MODELS[model_key], *row] for row in rows)
+            if args.format == "markdown":
                 out.append(f"### {MODELS[model_key]} — {split}\n")
                 out.append(markdown_table(header, rows) + "\n")
 
     if args.format == "csv":
-        sink = open(args.output, "w", newline="") if args.output else sys.stdout
-        csv.writer(sink).writerows(csv_rows)
-        if args.output:
-            sink.close()
+        csv_path = args.output
+    elif args.output:
+        csv_path = args.output.with_suffix(".csv")
+        if csv_path == args.output:
+            csv_path = args.output.with_suffix(".results.csv")
+    else:
+        csv_path = Path("summary_results.csv")
+
+    if csv_path is None:
+        csv.writer(sys.stdout).writerows(csv_rows)
+    else:
+        with csv_path.open("w", encoding="utf-8", newline="") as sink:
+            csv.writer(sink).writerows(csv_rows)
+
+    if args.format == "csv":
         return
     text = "\n".join(out) if out else "No TOFU_SUMMARY.json files matched.\n"
     if args.output:
