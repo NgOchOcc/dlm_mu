@@ -56,7 +56,7 @@ def build_word_groups(tokenizer, input_ids, positions):
 
 
 def is_stopword(text, keep_words):
-    fragments = content_fragments(text)
+    fragments = content_fragments(text, min_length=1)
     return bool(fragments) and all(fragment in keep_words for fragment in fragments)
 
 

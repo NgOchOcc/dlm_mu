@@ -17,6 +17,7 @@ class QADataset(Dataset):
         predict_with_generate=False,
         answer_index=None,
         enforce_max_length=False,
+        question_template=None,
     ):
         super(QADataset, self).__init__()
         self.tokenizer = tokenizer
@@ -42,6 +43,7 @@ class QADataset(Dataset):
         # picks one so training sees a single string. Left None, a list answer
         # keeps the multi-reference eval behaviour in `__getitem__`.
         self.answer_index = answer_index
+        self.question_template = question_template
 
     def __len__(self):
         return len(self.data)
@@ -71,6 +73,8 @@ class QADataset(Dataset):
 
     def __getitem__(self, idx):
         question = self.data[idx][self.question_key]
+        if self.question_template:
+            question = self.question_template.format(question=question)
         answer = self.data[idx][self.answer_key]
         index = self.data[idx]["index"]
         if self.answer_index is not None and isinstance(answer, (list, tuple)):

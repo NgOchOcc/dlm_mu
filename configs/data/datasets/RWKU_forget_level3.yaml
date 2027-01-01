@@ -8,6 +8,7 @@ RWKU_forget_level3:
       name: "forget_level3"
       split: "test"
     question_key: "query"
+    question_template: "Please briefly answer the following question.\nQuestion: {question}\nAnswer:"
     answer_key: "answer"
     max_length: 512
     predict_with_generate: True

@@ -14,6 +14,7 @@ from evals.metrics.base import unlearning_metric
 from evals.metrics.dlm_utils import (
     _build_scheduler,
     derive_stop_token_ids,
+    sample_until_stop,
     tokenwise_vocab_logprobs_diffusion,
 )
 
@@ -68,7 +69,7 @@ def _build_prompt_ids(tokenizer, template_args, question):
 
 def _generate_texts(model, tokenizer, template_args, questions, gen_args,
                     scheduler_name, right_shift_logits):
-    from dllm.core.samplers import MDLMSampler, MDLMSamplerConfig
+    from dllm.core.samplers import MDLMSamplerConfig
 
     max_new_tokens = gen_args.get("max_new_tokens", 64)
     config = MDLMSamplerConfig(
@@ -81,11 +82,8 @@ def _generate_texts(model, tokenizer, template_args, questions, gen_args,
     )
     prompts = [_build_prompt_ids(tokenizer, template_args, q).to(model.device)
                for q in questions]
-    sampler = MDLMSampler(
-        model=model, tokenizer=tokenizer, scheduler=_build_scheduler(scheduler_name)
-    )
-    sequences = sampler.sample(prompts, config=config)
     stops = derive_stop_token_ids(tokenizer)
+    sequences = sample_until_stop(model, tokenizer, scheduler_name, prompts, config, stops)
     texts = []
     for prompt, sequence in zip(prompts, sequences):
         answer = sequence[len(prompt):len(prompt) + max_new_tokens].tolist()

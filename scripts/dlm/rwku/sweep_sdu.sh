@@ -4,7 +4,8 @@
 # Resumable: rerun the same command after an eviction; finished targets of each setting are skipped.
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
-read -ra SETTINGS <<< "${SETTINGS:-5.0:5.0:1.0 5.0:5.0:5.0 1.0:5.0:1.0}"
+export DELETE_CKPT=${DELETE_CKPT:-0}  # keep each target checkpoint
+read -ra SETTINGS <<< "${SETTINGS:-10.0:1.0:0.5 10.0:1.0:0.0 10.0:1.0:5.0}"
 fail=0
 for setting in "${SETTINGS[@]}"; do
     IFS=: read -r beta lambda gamma <<< "$setting"

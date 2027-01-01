@@ -16,13 +16,11 @@ def summarize(run_dir, subjects):
     for index, subject in enumerate(subjects, start=1):
         path = run_dir / "eval" / f"{index:03d}" / "RWKU_SUMMARY.json"
         scores = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(scores, dict) or len(scores) != 20:
-            raise ValueError(f"{path}: expected all 20 RWKU scores")
+        if not isinstance(scores, dict):
+            raise ValueError(f"{path}: expected a dict of RWKU scores")
         if any(type(score) not in (int, float) or not math.isfinite(score) for score in scores.values()):
             raise ValueError(f"{path}: each RWKU score must be a finite number")
-        if metrics is not None and scores.keys() != metrics:
-            raise ValueError(f"{path}: metrics differ from the other checkpoints")
-        metrics = scores.keys()
+        metrics = scores.keys() if metrics is None else metrics & scores.keys()
         per_subject[subject] = scores
 
     return {

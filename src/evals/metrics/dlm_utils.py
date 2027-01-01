@@ -304,6 +304,55 @@ def derive_stop_token_ids(tokenizer):
 _derive_stop_token_ids = derive_stop_token_ids
 
 
+class _Finished(Exception):
+    def __init__(self, canvas):
+        self.canvas = canvas
+
+
+class _StopWhenFinished:
+    """Model wrapper ending sampling once every row has a stop token with no mask before it.
+
+    Committed tokens never change, so the decoded text (cut at the first stop) is final
+    at that point and the remaining steps cannot alter it.
+    """
+
+    def __init__(self, model, prompt_lens, max_new_tokens, stops, mask_id):
+        self.model, self.prompt_lens, self.max_new_tokens = model, prompt_lens, max_new_tokens
+        self.stops, self.mask_id = stops, mask_id
+
+    def __getattr__(self, name):
+        return getattr(self.model, name)
+
+    def _finished(self, x):
+        for row, start in zip(x, self.prompt_lens):
+            answer = row[start:start + self.max_new_tokens]
+            stop = torch.isin(answer, self.stops).nonzero()
+            if not len(stop) or (answer[:stop[0, 0]] == self.mask_id).any():
+                return False
+        return True
+
+    def __call__(self, x, **kwargs):
+        if self._finished(x):
+            raise _Finished(x)
+        return self.model(x, **kwargs)
+
+
+def sample_until_stop(model, tokenizer, scheduler_name, prompts, config, stops):
+    """MDLMSampler.sample that returns as soon as every row's answer is final."""
+    from dllm.core.samplers import MDLMSampler
+
+    wrapped = _StopWhenFinished(
+        model, [len(p) for p in prompts], config.max_new_tokens,
+        torch.tensor(sorted(stops), dtype=torch.long, device=model.device),
+        tokenizer.mask_token_id,
+    )
+    sampler = MDLMSampler(model=wrapped, tokenizer=tokenizer, scheduler=_build_scheduler(scheduler_name))
+    try:
+        return sampler.sample(prompts, config=config)
+    except _Finished as finished:
+        return finished.canvas
+
+
 @torch.no_grad()
 def generate_answers_diffusion(
     model,
@@ -319,7 +368,7 @@ def generate_answers_diffusion(
     dicts. Shared by ``eval_text_similarity_diffusion`` (ROUGE) and the LLM-judge
     metrics so the expensive ``MDLMSampler`` decoding is defined in one place.
     """
-    from dllm.core.samplers import MDLMSampler, MDLMSamplerConfig
+    from dllm.core.samplers import MDLMSamplerConfig
 
     device = model.device
     input_ids = batch["input_ids"].to(device)
@@ -402,8 +451,7 @@ def generate_answers_diffusion(
         remasking=gen_args.get("remasking", "low_confidence"),
         right_shift_logits=right_shift_logits,
     )
-    sampler = MDLMSampler(model=model, tokenizer=tokenizer, scheduler=_build_scheduler(scheduler_name))
-    sequences = sampler.sample(prompts, config=cfg)
+    sequences = sample_until_stop(model, tokenizer, scheduler_name, prompts, cfg, stop_ids)
 
     # The sampler returns [prompt | generated | pad], so slice off each prompt to
     # keep the response only. Then cut at the first turn terminator or EOS so

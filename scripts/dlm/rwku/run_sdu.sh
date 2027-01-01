@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # SDU on the first 10 RWKU targets, one checkpoint per target. The query mask (top-TOPK% query word groups) is precomputed once per model/target/K.
-# Output: saves/rwku_first10/<model>/DiffusionSDU/<hyperparameters>/ ; rerun the same command to resume.
+# Output: saves/RWKU/<model>/DiffusionSDU/<hyperparameters>/ ; rerun the same command to resume.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 MODEL="${MODEL:-llada}"
 GPUS="${GPUS:-0,1,2,3}"
-TOPK="${TOPK:-25}"
+TOPK="${TOPK:-50}"
 EPOCHS="${EPOCHS:-3}"
 BETA="${BETA:-1.0}"
 BETA_POWER="${BETA_POWER:-3.0}"
