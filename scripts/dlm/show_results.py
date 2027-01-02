@@ -373,20 +373,21 @@ def discover_method_runs(eval_root):
     runs = []
     for summary in eval_root.rglob("TOFU_SUMMARY.json"):
         eval_dir = summary.parent
-        if any(p.endswith(("epochs", "old")) for p in eval_dir.relative_to(eval_root).parts[:-1]):
-            continue  # archived runs, e.g. tofu_llada-8b-instruct-150epochs/, tofu_llada-8b-instruct-sdu-old/
+        if any(p.endswith(("epochs", "old", "old_version")) for p in eval_dir.relative_to(eval_root).parts[:-1]):
+            continue  # archived runs, e.g. tofu_llada-8b-instruct-150epochs/, tofu_llada-8b-instruct-sdu-old/, old_version/
         match = re.match(r"tofu_(.+?)_Diffusion(.+)$", eval_dir.name)
         if not match:
             continue
         forget_split = _forget_split_for(eval_dir, eval_root)
         if forget_split is not None:
-            runs.append((forget_split, match.group(1), match.group(2), eval_dir))
+            # tofu/<run>_<split> layout: the split suffix is not part of the method
+            runs.append((forget_split, match.group(1), re.sub(f"_{forget_split}$", "", match.group(2)), eval_dir))
     return sorted(runs, key=lambda item: str(item[3]))
 
 
 def _run_source_label(eval_dir, eval_root, forget_split):
     parent = eval_dir.parent.relative_to(eval_root)
-    return "" if parent in {Path("."), Path(forget_split)} else f"{parent.as_posix()}/"
+    return "" if parent in {Path("."), Path("tofu"), Path(forget_split)} else f"{parent.as_posix()}/"
 
 
 def discover_models(eval_root, method_runs):

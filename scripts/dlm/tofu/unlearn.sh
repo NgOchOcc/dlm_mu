@@ -24,12 +24,14 @@ for index in "${!splits[@]}"; do
     for method in "${METHODS_LIST[@]}"; do
         suffix="${TASK_SUFFIX:-}"
         flag_on "${EPOCH_IN_NAME:-}" && suffix="${suffix}_${epochs}epochs"
-        task="${FORGET}/tofu_${MODEL}_${method}${suffix}"
+        task="tofu/tofu_${MODEL}_${method}${suffix}_${FORGET}"
         # SKIP_DONE: .done markers are written only after a step finishes (TOFU_SUMMARY.json appears after the first
-        # metric), so a run stopped mid-training retrains and a run stopped mid-eval only re-evaluates
+        # metric), so a run stopped mid-training retrains and a run stopped mid-eval only re-evaluates; the judge
+        # reruns on evaluated runs until complete
         out="${OUTPUT_ROOT}/unlearn/${task}" ev="${OUTPUT_ROOT}/eval/${task}"
         if flag_on "${SKIP_DONE:-}" && [[ -f "$ev/.done" ]]; then
             echo "[skip] ${task} already evaluated" >&2
+            tofu_judge "$ev" || echo "[judge failed] $ev" >&2
             continue
         fi
 
@@ -48,6 +50,7 @@ for index in "${!splits[@]}"; do
         if ! flag_on "${NO_EVAL:-}"; then
             tofu_eval "$out" "$task" "$FORGET" "paths.output_dir=$ev"
             touch "$ev/.done"
+            tofu_judge "$ev" || echo "[judge failed] $ev" >&2
         fi
     done
 done

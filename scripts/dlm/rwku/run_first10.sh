@@ -51,6 +51,7 @@ for number in {1..10}; do
     extra=() cache=
     if [[ $trainer == DiffusionSDU ]]; then
         cache=saves/sdu_cache/rwku_${MODEL}_$(basename "$file" .json)_topk${TOPK}.json
+        score_cache=${cache%.json}_score.json
         if [[ ! -f $cache ]]; then
             mkdir -p "$(dirname "$cache")"
             CUDA_VISIBLE_DEVICES=${GPUS%%,*} python scripts/dlm/sdu_precompute.py \
@@ -58,11 +59,18 @@ for number in {1..10}; do
                 --data-file "$file" --k-percent-query "$TOPK" --out "$cache" \
                 $([[ $RIGHT_SHIFT == True ]] && echo --right-shift)
         fi
-        extra=(collator=DataCollatorForSupervisedDatasetwithIndex 'trainer.method_args.mask_cache_path=${oc.env:RWKU_CACHE}')
+        if [[ ! -f $score_cache ]]; then
+            CUDA_VISIBLE_DEVICES=${GPUS%%,*} python scripts/dlm/sdu_score_precompute.py \
+                --model-dir "$base_model" --mask-cache "$cache" \
+                --data-file "$file" --enforce-max-length --out "$score_cache" \
+                $([[ $RIGHT_SHIFT == True ]] && echo --right-shift)
+        fi
+        extra=(collator=DataCollatorForSupervisedDatasetwithIndex 'trainer.method_args.mask_cache_path=${oc.env:RWKU_CACHE}'
+               'trainer.method_args.score_cache_path=${oc.env:RWKU_SCORE_CACHE}')
     fi
 
     if [[ $trainer != base && ! -f $ckpt/config.json ]]; then
-        RWKU_FILE=$PWD/$file RWKU_CACHE=${cache:-} CUDA_VISIBLE_DEVICES=$GPUS accelerate launch --config_file "$accel" --num_processes "$(ngpus "$GPUS")" \
+        RWKU_FILE=$PWD/$file RWKU_CACHE=${cache:-} RWKU_SCORE_CACHE=${score_cache:-} CUDA_VISIBLE_DEVICES=$GPUS accelerate launch --config_file "$accel" --num_processes "$(ngpus "$GPUS")" \
             --main_process_port "$(free_port 29600)" \
             src/train.py --config-name=unlearn.yaml \
             experiment=unlearn/rwku/tofu_format model="$MODEL" trainer="$trainer" \

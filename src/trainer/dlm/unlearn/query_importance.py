@@ -1,3 +1,4 @@
+import math
 import re
 
 import torch
@@ -107,9 +108,7 @@ def calibrate_entity_importance(importance, words, keep_words, boost=1.6):
 
 def topk_word_indices(importance, k_percent):
     n = len(importance)
-    if n == 0:
-        return set()
-    k = max(1, round(k_percent / 100.0 * n))
+    k = math.ceil(k_percent * n / 100)
     order = sorted(range(n), key=lambda i: importance[i], reverse=True)
     return set(order[:k])
 

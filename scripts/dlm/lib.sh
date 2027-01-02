@@ -144,9 +144,10 @@ rundir_for() {
 ckpt_for() { resolve_ckpt "$(rundir_for "$1")"; }
 tofu_split() {
     case "${1:-}" in
-        unlearn90|forget10) FORGET=forget10; RETAIN=retain90; HOLDOUT=holdout10; SPLIT_EPOCHS=5 ;;
-        unlearn95|forget05) FORGET=forget05; RETAIN=retain95; HOLDOUT=holdout05; SPLIT_EPOCHS=10 ;;
-        unlearn99|forget01) FORGET=forget01; RETAIN=retain99; HOLDOUT=holdout01; SPLIT_EPOCHS=20 ;;
+        # epochs x forget-set size fixed at 20 x 400 (forget10)
+        unlearn90|forget10) FORGET=forget10; RETAIN=retain90; HOLDOUT=holdout10; SPLIT_EPOCHS=20 ;;
+        unlearn95|forget05) FORGET=forget05; RETAIN=retain95; HOLDOUT=holdout05; SPLIT_EPOCHS=40 ;;
+        unlearn99|forget01) FORGET=forget01; RETAIN=retain99; HOLDOUT=holdout01; SPLIT_EPOCHS=200 ;;
         *) die "unknown split '${1:-}' (want unlearn90|unlearn95|unlearn99)" ;;
     esac
     UNLEARN_EPOCHS="${UNLEARN_EPOCHS:-$SPLIT_EPOCHS}"
@@ -284,6 +285,15 @@ tofu_eval() {
     CUDA_VISIBLE_DEVICES=${gpus} accelerate launch \
         --config_file "${EVAL_ACCEL}" --num_processes "${nproc}" --main_process_port "${port}" \
         src/eval.py "${EVAL_ARGS[@]}" "$@"
+}
+
+# Haiku LLM judge on eval dirs, skipping judged ones; credentials from .env, batched for the API's requests-per-minute limit
+tofu_judge() {
+    (
+        set -a; source ./.env; set +a
+        export JUDGE_MODEL=claude-haiku-5-5 JUDGE_BATCH_SIZE=25 JUDGE_WORKERS=2 JUDGE_MAX_RETRIES=3
+        python src/evals/metrics/llm_judge_api.py "$@" && python scripts/dlm/run_linguistic_utility.py "$@"
+    )
 }
 
 tofu_eval_solo() {

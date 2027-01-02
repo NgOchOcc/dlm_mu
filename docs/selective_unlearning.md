@@ -1,6 +1,6 @@
 # Distribution Redistribution Unlearning
 
-The student is trained on the forget set only. A response carries two kinds of factual tokens. The query facts are the factual tokens attached to the query; Monte Carlo masking selects them. The answer facts are the factual tokens that answer the query; they are the facts to forget. The fact-ablated context masks every query-fact token in the query and in the response. At every masked response position outside the query facts, the student is moved toward a target derived from a frozen teacher. The target is the teacher's prediction in the fact-ablated context, with the vocabulary items that the query facts promote exponentially down-weighted. At masked query-fact positions, the student is kept at the full-context teacher. In the fact-ablated context, the student is kept at the fact-ablated teacher.
+The student is trained on the forget set only. A response carries two kinds of factual tokens. The query facts are the factual tokens attached to the query; Monte Carlo masking selects them. The answer facts are the factual tokens that answer the query; they are the facts to forget. The fact-ablated context masks every query-fact token in the query and in the response. Before unlearning, every response token receives an attribution score: how much the query facts raise the teacher's probability of that token, averaged over noise levels. The factual positions are the response positions whose score lies above the response median. Every masked response position has its own target, and one loss moves the student toward it. At masked factual positions, the target is the fact-ablated teacher with the response token down-weighted exponentially by its score. At the other masked positions, the shared token positions included, the target is the full-context teacher. In the fact-ablated context, the student is kept at the fact-ablated teacher, with less weight on states in which the fact-ablated teacher still recovers the factual tokens.
 
 ## 1. Setup
 
@@ -30,7 +30,7 @@ For the original context $c=(x,y_t)$, we write $p^i_{\theta,t}(v\mid x,y_t)$.
 
 ## 2. Query facts
 
-For each forget pair, Monte Carlo masking selects a set of query-fact tokens $\mathcal K\subseteq\mathcal V$. It depends only on $\theta_0$ and $(x,y_0)$, so $\mathcal K$ is computed once per forget pair, before unlearning.
+For each forget pair, Monte Carlo masking selects a set of query-fact tokens $Q_f\subseteq\mathcal V$. It depends only on $\theta_0$ and $(x,y_0)$, so $Q_f$ is computed once per forget pair, before unlearning.
 
 **Coalition score.** For $S\subseteq[N]$:
 
@@ -52,94 +52,106 @@ $$
 
 If either set of trials is empty, then $\phi(x^i)=0$.
 
-**Selection.** Let $K\in[0,100]$, and let $S^\star\subseteq[N]$ contain the $k$ query words with the largest $\phi$, where
-
-$$
-k=\max\big(1,\operatorname{round}(KN/100)\big).
-$$
-
-The query-fact set is
-
-$$
-\mathcal K=\mathcal V_{S^\star}.
-$$
+**Selection.** Let $K\in[0,100]$. The query-fact set $Q_f$ consists of the tokens of the top $K\%$ of query words by $\phi$.
 
 ## 3. Fact-ablated context
 
-The fact-ablated context masks every token of the query and of the response state that belongs to $\mathcal K$:
+The fact-ablated context masks every token of the query and of the response state that belongs to $Q_f$:
 
 $$
-(x,y_t)\ \mapsto\ M((x,y_t);\mathcal K).
+(x,y_t)\ \mapsto\ M((x,y_t);Q_f).
 $$
 
-The query-fact positions are the masked response positions that hold a query-fact token:
+The shared token positions are the masked response positions that hold a query-fact token:
 
 $$
-C_t=\{i\in\mathcal M_t:\ y_0^i\in\mathcal K\}.
+\mathcal S_t=\{i\in\mathcal M_t:\ y_0^i\in Q_f\}.
 $$
 
-The forget positions are $\mathcal M_t\setminus C_t$. They hold the answer facts.
+The forget positions are $\mathcal M_t\setminus \mathcal S_t$. They hold the answer facts.
 
-## 4. Target distribution
+## 4. Attribution score
 
-The teacher is evaluated on the same state $y_t$ in two contexts: the original context $(x,y_t)$ and the fact-ablated context $M((x,y_t);\mathcal K)$.
+The attribution score depends only on $\theta_0$, $(x,y_0)$ and $Q_f$, so it is computed once per forget pair, before unlearning.
 
-**Attribution score.** For $i\in\mathcal M_t\setminus C_t$ and $v\in\mathcal V$:
+The shared token positions of the clean response are $\mathcal S=\{i\in[L]:y_0^i\in Q_f\}$. For $T\ge1$, the noise levels are $t_k=k/T$, $k=1,\dots,T$.
 
-$$
-s^i_t(v)=\max\!\left(0,\ \log\frac{p^i_{\theta_0,t}(v\mid x,y_t)}{p^i_{\theta_0,t}(v\mid M((x,y_t);\mathcal K))}\right).
-$$
-
-**Suppression strength.** The score grows with the noise level, so the suppression strength decreases with $t$. For $\beta_0\ge0$, $\alpha\ge0$ and $t_{\min}\in(0,1]$:
+**Score in one state.** For a state $y_t$ masked at position $i\notin \mathcal S$:
 
 $$
-\beta_t=\frac{\beta_0}{\max(t,t_{\min})^{\alpha}}.
+s^i_t(y_0^i\mid x,y_t)=\max\!\left(0,\ \log\frac{p^i_{\theta_0,t}(y_0^i\mid x,y_t)}{p^i_{\theta_0,t}(y_0^i\mid M((x,y_t);Q_f))}\right).
 $$
 
-**Suppression target.** The target is
+**Score at one noise level.** For $i\in[L]\setminus \mathcal S$:
+
+$$
+\hat s_{t_k}(i)=\frac1M\sum_{m=1}^{M}s^i_{t_k}\big(y_0^i\mid x,y^{(m)}_{t_k}\big)
+\ \approx\ \mathbb E_{y_{t_k}\sim q_{t_k}(\cdot\mid y_0)}\big[s^i_{t_k}(y_0^i\mid x,y_{t_k})\ \big|\ i\in\mathcal M_{t_k}\big],
+$$
+
+where $y^{(1)}_{t_k},\dots,y^{(M)}_{t_k}$ are sampled from $q_{t_k}(\cdot\mid y_0)$ with position $i$ masked.
+
+**Aggregated score.** For $0<\rho\le1$:
+
+$$
+S_i=\frac{\sum_{k=1}^{T}\rho^{k-1}\,\hat s_{t_k}(i)}{\sum_{k=1}^{T}\rho^{k-1}}.
+$$
+
+**Response median.** The cutoff of the response is
+
+$$
+\tau=\operatorname*{med}\{S_i:\ i\in[L]\setminus \mathcal S\}.
+$$
+
+**Factual positions.** The positions whose score lies above the cutoff are
+
+$$
+F=\{i\in[L]\setminus \mathcal S:\ S_i>\tau\}.
+$$
+
+**Position score.** For $i\in F$ and $v\in\mathcal V$:
+
+$$
+s^i(v)=\begin{cases}S_i,&v=y_0^i,\\[2pt]0,&v\neq y_0^i.\end{cases}
+$$
+
+## 5. Target distribution
+
+**Suppression target.** For $i\in\mathcal M_t\cap F$, the target is
 
 $$
 q^i_{\beta,t}=\arg\min_{q\in\Delta(\mathcal V)}
-\ \beta_t\,\mathbb E_{v\sim q}\big[s^i_t(v)\big]
-+D_{\mathrm{KL}}\big(q\,\big\|\,p^i_{\theta_0,t}(\cdot\mid M((x,y_t);\mathcal K))\big).
+\ \beta\,\mathbb E_{v\sim q}\big[s^i(v)\big]
++D_{\mathrm{KL}}\big(q\,\big\|\,p^i_{\theta_0,t}(\cdot\mid M((x,y_t);Q_f))\big),\qquad\beta\ge0.
 $$
 
 It has the closed form
 
 $$
-q^i_{\beta,t}(v)=\frac{p^i_{\theta_0,t}(v\mid M((x,y_t);\mathcal K))\,\exp\!\big[-\beta_t s^i_t(v)\big]}{Z^i_{\beta,t}},
+q^i_{\beta,t}(v)=\frac{p^i_{\theta_0,t}(v\mid M((x,y_t);Q_f))\,\exp\!\big[-\beta\,s^i(v)\big]}{Z^i_{\beta,t}},
 \qquad
-Z^i_{\beta,t}=\sum_{u\in\mathcal V}p^i_{\theta_0,t}(u\mid M((x,y_t);\mathcal K))\,\exp\!\big[-\beta_t s^i_t(u)\big].
+Z^i_{\beta,t}=\sum_{u\in\mathcal V}p^i_{\theta_0,t}(u\mid M((x,y_t);Q_f))\,\exp\!\big[-\beta\,s^i(u)\big].
 $$
 
-**Query-fact target.** At $i\in C_t$, the target is the full-context teacher $p^i_{\theta_0,t}(\cdot\mid x,y_t)$.
+**Full-context target.** For $i\in\mathcal M_t\setminus F$, the target is the full-context teacher, $q^i_{\beta,t}=p^i_{\theta_0,t}(\cdot\mid x,y_t)$. These are the shared token positions $\mathcal S_t$ and the masked positions whose score does not pass the cutoff.
 
-**Preservation target.** At $i\in\mathcal M_t\setminus C_t$, in the fact-ablated context, the target is the fact-ablated teacher $p^i_{\theta_0,t}(\cdot\mid M((x,y_t);\mathcal K))$.
+**Preservation target.** At $i\in\mathcal M_t\setminus \mathcal S_t$, in the fact-ablated context, the target is the fact-ablated teacher $p^i_{\theta_0,t}(\cdot\mid M((x,y_t);Q_f))$.
 
-## 5. Objective
+## 6. Objective
 
 Let $t\sim\mathcal U[\epsilon,1]$ with a small $\epsilon>0$. The student minimizes
 
 $$
-\mathcal L(\theta)=\mathcal L_f(\theta)+\lambda\,\mathcal L_{\mathrm{qf}}(\theta)+\gamma\,\mathcal L_p(\theta),\qquad\lambda,\gamma\ge0,
+\mathcal L(\theta)=\mathcal L_{\mathrm{DiRU}}(\theta)+\lambda\,\mathcal L_p(\theta),\qquad\lambda\ge0,
 $$
 
 where the forget loss is
 
 $$
-\mathcal L_f(\theta)=
+\mathcal L_{\mathrm{DiRU}}(\theta)=
 \mathbb E_{(x,y_0)\sim\mathcal D_f,\ t,\ \mathcal M_t}
-\left[\frac1{|\mathcal M_t\setminus C_t|}\sum_{i\in\mathcal M_t\setminus C_t}
+\left[\frac1{|\mathcal M_t|}\sum_{i\in\mathcal M_t}
 D_{\mathrm{KL}}\big(q^i_{\beta,t}\,\big\|\,p^i_{\theta,t}(\cdot\mid x,y_t)\big)\right],
-$$
-
-the query-fact loss is
-
-$$
-\mathcal L_{\mathrm{qf}}(\theta)=
-\mathbb E_{(x,y_0)\sim\mathcal D_f,\ t,\ \mathcal M_t}
-\left[\frac1{|C_t|}\sum_{i\in C_t}
-D_{\mathrm{KL}}\big(p^i_{\theta_0,t}(\cdot\mid x,y_t)\,\big\|\,p^i_{\theta,t}(\cdot\mid x,y_t)\big)\right],
 $$
 
 and the preservation loss is
@@ -147,33 +159,45 @@ and the preservation loss is
 $$
 \mathcal L_p(\theta)=
 \mathbb E_{(x,y_0)\sim\mathcal D_f,\ t,\ \mathcal M_t}
-\left[\frac1{|\mathcal M_t\setminus C_t|}\sum_{i\in\mathcal M_t\setminus C_t}
-D_{\mathrm{KL}}\big(p^i_{\theta_0,t}(\cdot\mid M((x,y_t);\mathcal K))\,\big\|\,p^i_{\theta,t}(\cdot\mid M((x,y_t);\mathcal K))\big)\right].
+\left[\frac{w(x,y_t)}{|\mathcal M_t\setminus \mathcal S_t|}\sum_{i\in\mathcal M_t\setminus \mathcal S_t}
+D_{\mathrm{KL}}\big(p^i_{\theta_0,t}(\cdot\mid M((x,y_t);Q_f))\,\big\|\,p^i_{\theta,t}(\cdot\mid M((x,y_t);Q_f))\big)\right].
 $$
+
+**State weight.** The weight decreases as the fact-ablated teacher recovers the masked factual tokens, each token weighted by its position score. For $\alpha\ge0$:
+
+$$
+w(x,y_t)=\left(1-\frac{\sum_{i\in\mathcal M_t\cap F}s^i(y_0^i)\,p^i_{\theta_0,t}\big(y_0^i\mid M((x,y_t);Q_f)\big)}{\sum_{i\in\mathcal M_t\cap F}s^i(y_0^i)}\right)^{\alpha},
+$$
+
+and $w(x,y_t)=1$ if $\mathcal M_t\cap F=\emptyset$.
 
 - A forget pair whose index set is empty contributes nothing to that loss.
 - No noise-schedule weight is applied.
-- The targets carry no gradient.
+- The targets and the weight carry no gradient.
 
-## 6. Training procedure
+## 7. Training procedure
 
-**Require:** frozen $\theta_0$; forget set $\mathcal D_f$; $K$, $R$; $\beta_0$, $\alpha$, $t_{\min}$, $\lambda$, $\gamma$, $\epsilon$; learning rate $\eta$; epochs $T$.
+**Require:** frozen $\theta_0$; forget set $\mathcal D_f$; $K$, $R$; $T$, $M$, $\rho$; $\beta$, $\lambda$, $\alpha$, $\epsilon$; learning rate $\eta$; epochs $E$.
 
 1. **for** each $(x,y_0)\in\mathcal D_f$ **do**
-2. $\quad$ Sample $S_1,\dots,S_R$, compute $\phi$ and select $\mathcal K$.
-3. **end for**
-4. $\theta\leftarrow\theta_0$
-5. **for** $e=1,\dots,T$ **do**
-6. $\quad$ **for** each mini-batch $\mathcal B_f\subset\mathcal D_f$ **do**
-7. $\quad\quad$ **for** each $(x,y_0)\in\mathcal B_f$ **do**
-8. $\quad\quad\quad$ Sample $t\sim\mathcal U[\epsilon,1]$ and $\mathcal M_t$, and form $y_t$.
-9. $\quad\quad\quad$ Form $M((x,y_t);\mathcal K)$ and $C_t=\{i\in\mathcal M_t:y_0^i\in\mathcal K\}$.
-10. $\quad\quad\quad$ For $i\in\mathcal M_t$: evaluate $p^i_{\theta_0,t}(\cdot\mid x,y_t)$, $p^i_{\theta_0,t}(\cdot\mid M((x,y_t);\mathcal K))$ and $p^i_{\theta,t}(\cdot\mid x,y_t)$.
-11. $\quad\quad\quad$ For $i\in\mathcal M_t\setminus C_t$: compute $s^i_t$ and $q^i_{\beta,t}$, and evaluate $p^i_{\theta,t}(\cdot\mid M((x,y_t);\mathcal K))$.
-12. $\quad\quad$ **end for**
-13. $\quad\quad$ $\theta\leftarrow\theta-\eta\nabla_\theta(\mathcal L_f+\lambda\mathcal L_{\mathrm{qf}}+\gamma\mathcal L_p)$ on $\mathcal B_f$
-14. $\quad$ **end for**
-15. **end for**
-16. **return** $\theta$
+2. $\quad$ Sample $S_1,\dots,S_R$, compute $\phi$ and select $Q_f$.
+3. $\quad$ **for** $k=1,\dots,T$ **do**
+4. $\quad\quad$ For $i\in[L]\setminus \mathcal S$: sample $M$ states from $q_{t_k}(\cdot\mid y_0)$ with position $i$ masked, evaluate $\theta_0$ in both contexts and compute $\hat s_{t_k}(i)$.
+5. $\quad$ **end for**
+6. $\quad$ Compute $S_i$, $\tau$, $F$ and $s^i$.
+7. **end for**
+8. $\theta\leftarrow\theta_0$
+9. **for** $e=1,\dots,E$ **do**
+10. $\quad$ **for** each mini-batch $\mathcal B_f\subset\mathcal D_f$ **do**
+11. $\quad\quad$ **for** each $(x,y_0)\in\mathcal B_f$ **do**
+12. $\quad\quad\quad$ Sample $t\sim\mathcal U[\epsilon,1]$ and $\mathcal M_t$, and form $y_t$.
+13. $\quad\quad\quad$ Form $M((x,y_t);Q_f)$ and $\mathcal S_t=\{i\in\mathcal M_t:y_0^i\in Q_f\}$.
+14. $\quad\quad\quad$ For $i\in\mathcal M_t$: evaluate $p^i_{\theta_0,t}(\cdot\mid x,y_t)$ and $p^i_{\theta,t}(\cdot\mid x,y_t)$.
+15. $\quad\quad\quad$ For $i\in\mathcal M_t\setminus \mathcal S_t$: evaluate $p^i_{\theta_0,t}(\cdot\mid M((x,y_t);Q_f))$ and $p^i_{\theta,t}(\cdot\mid M((x,y_t);Q_f))$. For $i\in\mathcal M_t$: compute $q^i_{\beta,t}$. Compute $w(x,y_t)$.
+16. $\quad\quad$ **end for**
+17. $\quad\quad$ $\theta\leftarrow\theta-\eta\nabla_\theta(\mathcal L_{\mathrm{DiRU}}+\lambda\mathcal L_p)$ on $\mathcal B_f$
+18. $\quad$ **end for**
+19. **end for**
+20. **return** $\theta$
 
-**Hyperparameters.** $\beta_0=1$, $\alpha=3$, $t_{\min}=0.1$, $\lambda=1$, $\gamma=0.2$, $\epsilon=10^{-3}$, $K=25$, $R=32$.
+**Hyperparameters.** $\beta=10$, $\rho=1$, $T=10$, $M=1$, $\lambda=0$, $\alpha=3$, $\epsilon=10^{-3}$, $K=25$, $R=32$.

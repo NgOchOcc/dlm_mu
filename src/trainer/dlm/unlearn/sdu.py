@@ -2,7 +2,7 @@
 
 ``DiffusionSDU`` behaves exactly like ``DiffusionSelectiveUnlearning`` — same
 query/response masking roles, same fact-ablated teacher construction, same
-forget/query-fact/preservation losses — but on the query side it replaces the
+per-position targets and preservation loss — but on the query side it replaces the
 hand-written ``is_entity_surface`` heuristic with a fixed selection computed
 offline (``scripts/dlm/sdu_precompute.py``) via Monte Carlo occlusion
 importance (``trainer.dlm.unlearn.query_importance``). The answer side is
@@ -15,9 +15,13 @@ cache stores WORD ranks (not raw token positions): at train time this
 trainer re-derives the same whitespace-delimited word groups
 (``build_word_groups``) that ``sdu_precompute.py`` used, then marks positions
 belonging to a cached word index.
+
+The attribution scores S_i come from a second offline cache (``scripts/dlm/sdu_score_precompute.py``), keyed
+the same way and storing response offsets; the factual positions are those with S_i above the response median.
 """
 
 import json
+from statistics import median
 
 import torch
 
@@ -32,15 +36,24 @@ def _load_cache(mask_cache_path):
     return {int(idx): set(entry["query"]) for idx, entry in entries.items()}
 
 
+def _load_scores(score_cache_path):
+    """{dataset index: {response offset: S_i}} over the factual positions S_i > tau (the response median)."""
+    with open(score_cache_path) as f:
+        entries = json.load(f)["entries"]
+    factual = {}
+    for idx, entry in entries.items():
+        tau = median(entry["score"] or [0.0])
+        factual[int(idx)] = {o: s for o, s in zip(entry["offsets"], entry["score"]) if s > tau}
+    return factual
+
+
 class DiffusionSDU(DiffusionSelectiveUnlearning):
     """Selective unlearning whose query entity mask comes from an offline MC cache."""
 
-    def __init__(self, mask_cache_path, fact_cache_path=None, *args, **kwargs):
+    def __init__(self, mask_cache_path, score_cache_path, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._sdu_cache = _load_cache(mask_cache_path)
-        # answer-fact token offsets (scripts/dlm/sdu_fact_cache.py), hidden in the preservation context
-        self._fact_cache = ({int(i): v for i, v in json.load(open(fact_cache_path))["entries"].items()}
-                            if fact_cache_path else None)
+        self._score_cache = _load_scores(score_cache_path)
         self._current_index = None
 
     def sample_selective_state(self, model, forget):
@@ -52,17 +65,15 @@ class DiffusionSDU(DiffusionSelectiveUnlearning):
         self._current_index = forget["index"]
         return super().sample_selective_state(model, forget)
 
-    def preservation_hide(self, state):
-        hide = super().preservation_hide(state)
-        if self._fact_cache is None:
-            return hide
-        response_mask = state["response_mask"]
-        facts = torch.zeros_like(response_mask)
+    def factual_score(self, response_mask):
+        """S_i at the factual positions of each row, 0 elsewhere."""
+        score = torch.zeros(response_mask.shape, device=response_mask.device)
         for batch_index in range(response_mask.shape[0]):
-            response = response_mask[batch_index].nonzero(as_tuple=True)[0]
-            offsets = [o for o in self._fact_cache[int(self._current_index[batch_index])] if o < response.numel()]
-            facts[batch_index, response[offsets]] = True
-        return facts if hide is None else hide | facts
+            factual = self._score_cache[int(self._current_index[batch_index])]
+            if factual:
+                response = response_mask[batch_index].nonzero(as_tuple=True)[0]
+                score[batch_index, response[list(factual)]] = torch.tensor(list(factual.values()), device=score.device)
+        return score
 
     def query_fact_mask(self, input_ids, response_mask, attention_mask):
         """Query-fact positions K in the query: the MC top-K% words of the offline cache."""
